@@ -68,8 +68,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-8 xl:px-12">
-          <p className="t-small text-ink-3">Screener for HireRight Tech <span aria-hidden>·</span> Built by Harsh Sinha</p>
-          <SocialLinks size="sm" repoLabel="Docs" />
+          <p className="t-small text-ink-3">Screener for HireRight Tech&nbsp; <span aria-hidden>·</span>&nbsp; Built by Harsh Sinha</p>
+          <SocialLinks size="sm" repoLabel="Source" />
         </div>
       </footer>
     </div>
