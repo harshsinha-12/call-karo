@@ -21,6 +21,7 @@ export function CandidatesView() {
   const [sortChoice, setSort] = useState<Sort | null>(null);
   const [adding, setAdding] = useState(false);
   const [topOpen, setTopOpen] = useState(false);
+  const [editFor, setEditFor] = useState<Candidate | null>(null);
   const [callFor, setCallFor] = useState<Candidate | null>(null);
 
   const judge = settings?.flags.judge ?? false;
@@ -104,10 +105,11 @@ export function CandidatesView() {
 
       <div className="mt-4">
         <CandidateTable rows={rows} loading={!candidates && !error} error={error} onRetry={refresh}
-          onCall={setCallFor} showPriority={enrichment} showJudge={judge} view={filter === "test" ? "test" : "live"} hasFilter={filter !== "all" || query.trim() !== ""}
+          onCall={setCallFor} onEdit={setEditFor} showPriority={enrichment} showJudge={judge} view={filter === "test" ? "test" : "live"} hasFilter={filter !== "all" || query.trim() !== ""}
           onClear={() => { setFilter("all"); setQuery(""); }} />
       </div>
       <AddApplicantDialog open={adding} onClose={() => setAdding(false)} />
+      <AddApplicantDialog key={editFor?.id} open={!!editFor} candidate={editFor} onClose={() => setEditFor(null)} />
       <CallTopDialog open={topOpen} onClose={() => setTopOpen(false)} />
       <CallDialog open={!!callFor} candidate={callFor} onClose={() => setCallFor(null)} onPlaced={refresh} />
     </div>

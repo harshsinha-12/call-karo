@@ -14,7 +14,7 @@ const ACTION_LABEL: Record<RowAction, string> = { call: "Call", report: "Report"
 type Props = {
   rows: Candidate[]; loading: boolean; error: string | null; onRetry: () => void;
   showPriority: boolean; showJudge: boolean; hasFilter: boolean; onClear: () => void;
-  onCall?: (c: Candidate) => void; view?: "live" | "test";
+  onCall?: (c: Candidate) => void; onEdit?: (c: Candidate) => void; view?: "live" | "test";
 };
 
 function columns(showPriority: boolean, showJudge: boolean) {
@@ -23,7 +23,7 @@ function columns(showPriority: boolean, showJudge: boolean) {
   return { template: cols.map(([t]) => t).join(" "), min: cols.reduce((n, [, w]) => n + w + 16, 40 - 16) };
 }
 
-export function CandidateTable({ rows, loading, error, onRetry, showPriority, showJudge, hasFilter, onClear, onCall, view = "live" }: Props) {
+export function CandidateTable({ rows, loading, error, onRetry, showPriority, showJudge, hasFilter, onClear, onCall, onEdit, view = "live" }: Props) {
   const { template: cols, min } = columns(showPriority, showJudge);
   const head = ["Candidate", showPriority && "Priority", "Call result", "Agent", showJudge && "Judge", "Verdict", ""].filter((h) => h !== false);
 
@@ -114,6 +114,8 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
             <div role="cell" className="flex justify-end">
               {action === "call" ? (
                 <Button variant="primary" onClick={() => onCall?.(c)} data-action="call" data-id={c.id}>Call</Button>
+              ) : action === "edit" ? (
+                <Button onClick={() => onEdit?.(c)}>Edit</Button>
               ) : (
                 <Link href={`/dashboard/candidates/${c.id}`} className="t-body-m inline-flex items-center rounded-lg border border-line-strong bg-surface px-[18px] py-2.5 hover:bg-sunken">
                   {ACTION_LABEL[action]}

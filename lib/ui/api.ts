@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  callResponseSchema, callSchema, candidateDetailSchema, candidateSchema, enrichmentSchema, errorSchema,
+  callListItemSchema, callResponseSchema, callSchema, candidateDetailSchema, candidateSchema, enrichmentSchema, errorSchema,
   judgeSchema, settingsSchema,
-  type CallRequest, type CreateCandidateRequest,
+  type CallRequest, type CreateCandidateRequest, type UpdateCandidateRequest,
 } from "@/lib/contract";
 
 export class ApiError extends Error {
@@ -33,6 +33,9 @@ export const api = {
   candidate: (id: string) => request(`/api/candidates/${id}`, candidateDetailSchema),
   createCandidate: (input: CreateCandidateRequest) =>
     request("/api/candidates", candidateSchema, { method: "POST", body: JSON.stringify(input) }),
+  calls: () => request("/api/calls", z.array(callListItemSchema)),
+  updateCandidate: (id: string, patch: UpdateCandidateRequest) =>
+    request(`/api/candidates/${id}`, candidateDetailSchema, { method: "PATCH", body: JSON.stringify(patch) }),
   placeCall: (id: string, body: CallRequest) =>
     request(`/api/candidates/${id}/call`, callResponseSchema, { method: "POST", body: JSON.stringify(body) }),
   call: (id: string) => request(`/api/calls/${id}`, callSchema),

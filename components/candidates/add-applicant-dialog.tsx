@@ -1,16 +1,18 @@
 "use client";
 import { useState } from "react";
-import { candidateInputSchema } from "@/lib/contract";
+import { candidateInputSchema, type Candidate } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { useData } from "@/components/data-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 
-export function AddApplicantDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AddApplicantDialog({ open, onClose, candidate }: { open: boolean; onClose: () => void; candidate?: Candidate | null }) {
+  const editing = !!candidate;
   return (
-    <Dialog open={open} onClose={onClose} title="Add applicant" description="Only the phone number is required. The agent asks for anything missing.">
-      <Form onClose={onClose} />
+    <Dialog open={open} onClose={onClose} title={editing ? "Edit applicant" : "Add applicant"}
+      description={editing ? "Fix details before the next call. The agent uses what is on file." : "Only the phone number is required. The agent asks for anything missing."}>
+      <Form onClose={onClose} candidate={candidate ?? null} />
     </Dialog>
   );
 }
@@ -25,10 +27,15 @@ const FIELDS = [
   { key: "linkedin_url", label: "LinkedIn", placeholder: "https://linkedin.com/in/username" },
 ] as const;
 
-function Form({ onClose }: { onClose: () => void }) {
+function initial(c: Candidate | null): Record<string, string> {
+  if (!c) return {};
+  return Object.fromEntries(FIELDS.map(({ key }) => [key, c[key] == null ? "" : String(c[key])]));
+}
+
+function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidate | null }) {
   const { refresh } = useData();
   const toast = useToast();
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => initial(candidate));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -49,12 +56,12 @@ function Form({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setFormError(null);
     try {
-      const created = await api.createCandidate(parsed.data);
+      const saved = candidate ? await api.updateCandidate(candidate.id, parsed.data) : await api.createCandidate(parsed.data);
       await refresh();
-      toast("success", `${created.name ?? "Applicant"} added.`);
+      toast("success", `${saved.name ?? "Applicant"} ${candidate ? "updated" : "added"}.`);
       onClose();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Could not add the applicant.");
+      setFormError(err instanceof ApiError ? err.message : "Could not save the applicant.");
     } finally {
       setBusy(false);
     }
@@ -84,7 +91,7 @@ function Form({ onClose }: { onClose: () => void }) {
       {formError && <p role="alert" className="t-small mt-3 text-bad">{formError}</p>}
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={busy}>Add applicant</Button>
+        <Button type="submit" variant="primary" loading={busy}>{candidate ? "Save changes" : "Add applicant"}</Button>
       </div>
     </form>
   );
