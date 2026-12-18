@@ -28,7 +28,7 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
 
   return (
     <div role="table" aria-label="Candidates" className="overflow-hidden rounded-xl border border-line bg-surface">
-      <div role="row" style={{ gridTemplateColumns: cols }} className="t-label hidden items-center gap-4 border-b border-line bg-sunken px-5 py-3.5 text-ink-3 md:grid">
+      <div role="row" style={{ gridTemplateColumns: cols }} className="t-label hidden items-center gap-4 border-b border-line bg-sunken px-5 py-2.5 text-ink-3 md:grid">
         {head.map((h, i) => <div role="columnheader" key={i} className={h === "" ? "sr-only" : ""}>{h || "Action"}</div>)}
       </div>
 
@@ -62,7 +62,7 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
         const differs = lc?.needs_review;
         return (
           <div role="row" key={c.id} style={{ gridTemplateColumns: cols }}
-            className="group grid items-center gap-4 border-b border-line px-5 py-3.5 transition-colors last:border-0 hover:bg-[#fcfcfb] max-md:!grid-cols-[1fr_auto]">
+            className="group grid items-center gap-4 border-b border-line px-5 py-3 transition-colors last:border-0 hover:bg-[#fcfcfb] max-md:!grid-cols-[1fr_auto]">
             <div role="cell" className="flex min-w-0 items-center gap-3">
               <Avatar name={c.name} />
               <div className="min-w-0">
