@@ -1,5 +1,5 @@
 import "server-only";
-import type { OutboundReservation } from "./callkaro";
+import type { OutboundDialTarget, OutboundReservation } from "./callkaro";
 import type { EnrichmentReservation, EnrichmentSources } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
@@ -19,7 +19,7 @@ export interface Repository {
   getCall(id: string): Promise<Call | null>;
   getCallBySid(sid: string): Promise<Call | null>;
   saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate): Promise<void>;
-  beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null): Promise<OutboundReservation>;
+  beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null, target: OutboundDialTarget): Promise<OutboundReservation>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
   reserveEnrichment(id: string, cap: number, sources: EnrichmentSources): Promise<EnrichmentReservation>;
@@ -136,7 +136,7 @@ export class MemoryRepository implements Repository {
     call.judge_error = update.error;
   }
 
-  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null): Promise<OutboundReservation> {
+  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null, target: OutboundDialTarget): Promise<OutboundReservation> {
     const recentCutoff = Date.now() - 60000;
     const existing = this.calls.findLast((call) => {
       if (call.candidate_id !== candidateId || call.mode !== mode) return false;
@@ -146,6 +146,9 @@ export class MemoryRepository implements Repository {
         || (call.status === "ended" && Date.parse(call.ended_at ?? call.created_at) >= recentCutoff);
     });
     if (existing) return { kind: "reused", callId: existing.id, status: existing.status };
+    const candidate = this.candidates.find((item) => item.id === candidateId);
+    if (candidate?.phone !== target.expectedPhone) return { kind: "candidate_phone_changed" };
+    if (mode === "test" && candidate.phone === target.testNumber) return { kind: "test_destination_conflict" };
     if (!this.takeCallRateSlot(candidateId)) return { kind: "rate_limited" };
 
     const call = this.createOutboundCall(candidateId, mode);

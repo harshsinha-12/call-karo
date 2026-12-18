@@ -21,11 +21,13 @@ describe("dashboard sessions", () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
     vi.stubEnv("VERCEL", undefined);
     vi.stubEnv("DASHBOARD_PASSWORD", "fixture-password");
+    vi.stubEnv("DASHBOARD_TRUSTED_CLIENT_IP_HEADER", undefined);
     testTime += 86400000;
     vi.setSystemTime(testTime);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -78,14 +80,46 @@ describe("dashboard sessions", () => {
     const other = "https://unrelated.example.invalid";
     expect((await login(loginRequest("fixture-password", other))).status).toBe(403);
     expect((await logout(request("/api/auth/logout", { Origin: other }, "POST"))).status).toBe(403);
+    const untrustedLogin = (passcode: string, client: number) => new Request("https://dashboard.example.invalid/api/auth/login", {
+      method: "POST", body: JSON.stringify({ passcode }), headers: {
+        "X-Forwarded-For": `192.0.2.${client}`, "X-Vercel-Forwarded-For": `192.0.2.${client}`,
+      },
+    });
     for (let index = 0; index < 5; index += 1) {
-      expect((await login(loginRequest("wrong-passcode"))).status).toBe(401);
+      expect((await login(untrustedLogin("wrong-passcode", index + 1))).status).toBe(401);
     }
-    const blocked = await login(loginRequest("fixture-password"));
+    const blocked = await login(untrustedLogin("fixture-password", 22));
     expect(blocked.status).toBe(429);
     expect(blocked.headers.has("Retry-After")).toBe(true);
     expect((await proxy(request("/api/settings", authorization))).status).toBe(429);
     vi.setSystemTime(testTime + 300000);
     expect((await login(loginRequest("fixture-password"))).status).toBe(200);
   });
+
+  it("isolates trusted proxy clients in the shared Supabase login budget", async () => {
+    vi.stubEnv("DASHBOARD_TRUSTED_CLIENT_IP_HEADER", "X-Dashboard-Client-IP");
+    vi.stubEnv("SUPABASE_URL", "https://example.invalid");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-key");
+    const counters = new Map<string, number>();
+    const supabase = vi.fn<typeof fetch>(async (_url, init) => {
+      const { target_key: key, consume } = JSON.parse(String(init?.body));
+      const count = counters.get(key) ?? 0;
+      if (count >= 5) return Response.json(false);
+      if (consume) counters.set(key, count + 1);
+      return Response.json(true);
+    });
+    vi.stubGlobal("fetch", supabase);
+
+    const trustedLogin = (ip: string, passcode: string) => new Request("https://dashboard.example.invalid/api/auth/login", {
+      method: "POST", body: JSON.stringify({ passcode }), headers: { "X-Dashboard-Client-IP": ip },
+    });
+    for (let index = 0; index < 5; index += 1) {
+      expect((await login(trustedLogin("192.0.2.1", "wrong-passcode"))).status).toBe(401);
+    }
+    expect((await login(trustedLogin("192.0.2.1", "fixture-password"))).status).toBe(429);
+    expect((await login(trustedLogin("2001:db8::2", "fixture-password"))).status).toBe(200);
+    expect([...counters.values()]).toEqual([5, 1]);
+    expect(supabase).toHaveBeenCalledTimes(7);
+  });
+
 });

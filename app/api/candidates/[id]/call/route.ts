@@ -21,11 +21,17 @@ export function POST(request: Request, context: { params: Promise<{ id: string }
     if ((config || process.env.TEST_PHONE_NUMBER) && !destination.success) {
       throw new HttpError(503, "invalid_destination", "Configure a valid E.164 destination for this call mode.");
     }
-    if (mode === "test" && destination.success && destination.data === candidate.phone) {
+    const key = outboundIdempotencyKeySchema.nullable().parse(request.headers.get("Idempotency-Key"));
+    const reservation = await repo.beginOutboundCall(id, mode, key, {
+      expectedPhone: candidate.phone,
+      testNumber: mode === "test" && destination.success ? destination.data : null,
+    });
+    if (reservation.kind === "candidate_phone_changed") {
+      throw new HttpError(409, "candidate_phone_changed", "The applicant phone changed. Refresh and confirm the call again.");
+    }
+    if (reservation.kind === "test_destination_conflict") {
       throw new HttpError(403, "test_destination_conflict", "The test destination must be separate from the applicant number.");
     }
-    const key = outboundIdempotencyKeySchema.nullable().parse(request.headers.get("Idempotency-Key"));
-    const reservation = await repo.beginOutboundCall(id, mode, key);
     if (reservation.kind === "rate_limited") {
       throw new HttpError(429, "call_rate_limited", "Call rate limit reached. Retry next minute.");
     }
