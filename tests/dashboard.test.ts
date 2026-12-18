@@ -22,6 +22,7 @@ describe("dashboard sessions", () => {
     vi.stubEnv("VERCEL", undefined);
     vi.stubEnv("DASHBOARD_PASSWORD", "fixture-password");
     vi.stubEnv("DASHBOARD_TRUSTED_CLIENT_IP_HEADER", undefined);
+    vi.stubEnv("TRUST_PROXY", undefined);
     testTime += 86400000;
     vi.setSystemTime(testTime);
   });
@@ -96,13 +97,14 @@ describe("dashboard sessions", () => {
     expect((await login(loginRequest("fixture-password"))).status).toBe(200);
   });
 
-  it("isolates trusted proxy clients in the shared Supabase login budget", async () => {
-    vi.stubEnv("DASHBOARD_TRUSTED_CLIENT_IP_HEADER", "X-Dashboard-Client-IP");
+  it("isolates trusted X-Forwarded-For clients in the shared Supabase login budget", async () => {
+    vi.stubEnv("TRUST_PROXY", "true");
     vi.stubEnv("SUPABASE_URL", "https://example.invalid");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-key");
     const counters = new Map<string, number>();
     const supabase = vi.fn<typeof fetch>(async (_url, init) => {
-      const { target_key: key, consume } = JSON.parse(String(init?.body));
+      const { target_key: key, consume, fallback_key: fallback } = JSON.parse(String(init?.body));
+      expect(fallback).toBeNull();
       const count = counters.get(key) ?? 0;
       if (count >= 5) return Response.json(false);
       if (consume) counters.set(key, count + 1);
@@ -111,7 +113,7 @@ describe("dashboard sessions", () => {
     vi.stubGlobal("fetch", supabase);
 
     const trustedLogin = (ip: string, passcode: string) => new Request("https://dashboard.example.invalid/api/auth/login", {
-      method: "POST", body: JSON.stringify({ passcode }), headers: { "X-Dashboard-Client-IP": ip },
+      method: "POST", body: JSON.stringify({ passcode }), headers: { "X-Forwarded-For": ip },
     });
     for (let index = 0; index < 5; index += 1) {
       expect((await login(trustedLogin("192.0.2.1", "wrong-passcode"))).status).toBe(401);
@@ -120,6 +122,44 @@ describe("dashboard sessions", () => {
     expect((await login(trustedLogin("2001:db8::2", "fixture-password"))).status).toBe(200);
     expect([...counters.values()]).toEqual([5, 1]);
     expect(supabase).toHaveBeenCalledTimes(7);
+  });
+
+
+  it("ignores X-Forwarded-For even if selected as the header until TRUST_PROXY is enabled", async () => {
+    vi.stubEnv("DASHBOARD_TRUSTED_CLIENT_IP_HEADER", "X-Forwarded-For");
+    const attempt = (ip: string, agent: string, passcode: string) => login(new Request(
+      "https://dashboard.example.invalid/api/auth/login",
+      { method: "POST", body: JSON.stringify({ passcode }), headers: { "X-Forwarded-For": ip, "User-Agent": agent } },
+    ));
+    for (let index = 1; index <= 5; index += 1) {
+      expect((await attempt(`192.0.2.${index}`, "first-agent", "wrong-passcode")).status).toBe(401);
+    }
+    expect((await attempt("192.0.2.20", "first-agent", "fixture-password")).status).toBe(429);
+    expect((await attempt("192.0.2.20", "second-agent", "fixture-password")).status).toBe(200);
+  });
+
+  it("uses a server-provided socket address before falling back to the user agent", async () => {
+    function socketLogin(ip: string, passcode: string) {
+      const request = loginRequest(passcode);
+      Object.defineProperty(request, "socket", { value: { remoteAddress: ip } });
+      return login(request);
+    }
+    for (let index = 0; index < 5; index += 1) {
+      expect((await socketLogin("192.0.2.1", "wrong-passcode")).status).toBe(401);
+    }
+    expect((await socketLogin("192.0.2.1", "fixture-password")).status).toBe(429);
+    expect((await socketLogin("192.0.2.2", "fixture-password")).status).toBe(200);
+  });
+
+  it("caps aggregate attempts without an address across different user agents", async () => {
+    const attempt = (agent: string, passcode: string) => login(new Request(
+      "https://dashboard.example.invalid/api/auth/login",
+      { method: "POST", body: JSON.stringify({ passcode }), headers: { "User-Agent": agent } },
+    ));
+    for (let index = 0; index < 30; index += 1) {
+      expect((await attempt(`fixture-agent-${index}`, "wrong-passcode")).status).toBe(401);
+    }
+    expect((await attempt("fresh-agent", "fixture-password")).status).toBe(429);
   });
 
 });

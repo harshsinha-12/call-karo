@@ -53,6 +53,7 @@ npm run build
 | `SUPABASE_URL` | Empty | Supabase project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Empty | Server-only Supabase secret key or legacy service-role JWT. |
 | `DASHBOARD_PASSWORD` | Empty | Shared dashboard passcode. Required for protected dashboard and API routes, including demo. |
+| `TRUST_PROXY` | `false` | Outside Vercel, `true` permits a trusted reverse proxy to supply one client IP via `X-Forwarded-For`. |
 | `DASHBOARD_TRUSTED_CLIENT_IP_HEADER` | Empty | Outside Vercel, the name of a trusted proxy header carrying one client IP. |
 | `CALLKARO_API_KEY` | Empty | Server-only CallKaro API key for outbound calls. |
 | `CALLKARO_AGENT_ID` | Empty | ID of the HireRight SDE Screener agent. |
@@ -85,6 +86,7 @@ Next.js sets `NODE_ENV=production` for production builds, which enables the Secu
 12. [`20261218001200_call_list_candidate_edits.sql`](supabase/migrations/20261218001200_call_list_candidate_edits.sql)
 13. [`20261218001300_dashboard_login_limits.sql`](supabase/migrations/20261218001300_dashboard_login_limits.sql)
 14. [`20261218001400_outbound_phone_check.sql`](supabase/migrations/20261218001400_outbound_phone_check.sql)
+15. [`20261218001500_login_address_fallback.sql`](supabase/migrations/20261218001500_login_address_fallback.sql)
 
 ## Connect CallKaro
 
@@ -135,4 +137,6 @@ The landing page, login page, auth endpoints, static assets, and CallKaro webhoo
 
 The login route allows five attempts per client in each fixed five-minute window. Failed Basic authentication shares that budget. Supabase shares the login counter across server instances when configured. Demo without Supabase uses an in-process counter. Cross-origin sign-in, sign-out, and authenticated writes are rejected.
 
-Vercel supplies the trusted client IP. For a standalone deployment behind a trusted proxy, set `DASHBOARD_TRUSTED_CLIENT_IP_HEADER=X-Dashboard-Client-IP` and have the proxy overwrite that header with a single client IP. For example, Nginx can use `proxy_set_header X-Dashboard-Client-IP $remote_addr;`. Restrict access to the app origin so clients cannot send the header directly. Requests without a trusted address share a fallback login budget.
+Vercel supplies the trusted client IP. A standalone Node adapter can supply its socket peer address when it exposes the socket. Behind a standalone reverse proxy, set `TRUST_PROXY=true` and have the proxy overwrite `X-Forwarded-For` with a single client IP. You can also explicitly configure a dedicated header via `DASHBOARD_TRUSTED_CLIENT_IP_HEADER=X-Dashboard-Client-IP`. For example, Nginx can use `proxy_set_header X-Dashboard-Client-IP $remote_addr;`. Restrict access to the app origin so clients cannot send trusted headers directly.
+
+When no trusted IP is available, the app keys the five-attempt window on a hash of the user agent and an unknown-IP marker. Unattributed clients also share a thirty-attempt ceiling per five-minute window. This caps attempts across user agents while keeping trusted IP budgets separate.
