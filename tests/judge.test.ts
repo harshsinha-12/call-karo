@@ -21,6 +21,9 @@ describe("transcript judge", () => {
     vi.stubEnv("OPENAI_API_KEY", "fixture-key");
     vi.stubEnv("OPENAI_JUDGE_MODEL", "fixture-model");
     vi.stubEnv("JUDGE_ENABLED", "true");
+    vi.stubEnv("DEMO_MODE", "false");
+    vi.stubEnv("SUPABASE_URL", "https://example.invalid");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-key");
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -65,6 +68,20 @@ describe("transcript judge", () => {
     openai.mockResolvedValueOnce(Response.json({ error: "fixture failure" }, { status: 500 }));
     expect((await POST(request, context)).status).toBe(502);
     expect(await repo.getCall(id)).toMatchObject({ judge: result, judge_error: "OpenAI could not return a valid judgment." });
+  });
+
+  it.each(["explicit", "fallback"])("disables paid reruns in %s demo mode", async (mode) => {
+    if (mode === "explicit") vi.stubEnv("DEMO_MODE", "true");
+    else vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    const repo = new MemoryRepository();
+    vi.mocked(repository).mockReturnValue(repo);
+    const { call, match } = parseCallEnded(webhookEnvelopeSchema.parse(fixture));
+    const { id } = await repo.ingestEndedCall(call, match);
+    const request = new Request(`http://localhost/api/calls/${id}/judge`, { method: "POST" });
+    const response = await POST(request, { params: Promise.resolve({ id }) });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: "judge_disabled" } });
+    expect(openai).not.toHaveBeenCalled();
   });
 
   it("disables reruns when the feature flag is off", async () => {

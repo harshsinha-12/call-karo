@@ -34,16 +34,35 @@ export function githubUsername(url: string | null) {
   }
 }
 
-const monidResponse = z.object({ status: z.literal("COMPLETED"), output: z.unknown() });
-const githubUser = z.object({
-  login: z.string(),
-  type: z.string().nullish(),
+const monidResponse = z.object({
+  status: z.string(),
+  output: z.unknown(),
+  providerResponse: z.object({ httpStatus: z.number().int() }).nullish(),
+});
+const githubIdentity = z.object({ login: z.string(), type: z.string().nullish() });
+const githubUser = githubIdentity.extend({
   public_repos: z.number().int().nonnegative().nullish(),
   followers: z.number().int().nonnegative().nullish(),
   updated_at: z.string().nullish(),
   bio: z.string().nullish(),
   location: z.string().nullish(),
 });
+
+async function githubAccountType(username: string): Promise<string | null> {
+  try {
+    const response = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}`, {
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(4000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("GitHub verification request failed");
+    const account = githubIdentity.safeParse(await response.json());
+    if (!account.success || account.data.login.toLowerCase() !== username) return null;
+    return nonempty(account.data.type)?.toLowerCase() ?? null;
+  } catch {
+    throw new HttpError(503, "github_verification_unavailable", "GitHub account verification is temporarily unavailable.");
+  }
+}
 
 export async function fetchEnrichment(key: string, username: string, candidate: CandidateRecord): Promise<Enrichment> {
   try {
@@ -53,13 +72,18 @@ export async function fetchEnrichment(key: string, username: string, candidate: 
       body: JSON.stringify({ provider: "litescrape", endpoint: "/github/user", input: { username } }),
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000),
     });
-    if (response.status === 404) throw new HttpError(422, "profile_not_found", "The linked GitHub profile was not found.");
-    if (!response.ok) throw new Error("Non-success provider response");
-    const { output } = monidResponse.parse(await response.json());
-    const result = asRecord(output);
+    const run = response.ok ? monidResponse.parse(await response.json()) : null;
+    const providerStatus = run?.providerResponse?.httpStatus ?? response.status;
+    if (providerStatus === 404) throw new HttpError(422, "profile_not_found", "The linked GitHub profile was not found.");
+    if (!run || run.status !== "COMPLETED" || providerStatus >= 400) throw new Error("Non-success provider response");
+    const result = asRecord(run.output);
     const user = githubUser.parse(result.user ?? result);
-    if (user.login.toLowerCase() !== username || user.type?.toLowerCase() === "organization") {
+    if (user.login.toLowerCase() !== username) {
       throw new HttpError(422, "profile_mismatch", "The provider did not return the linked applicant profile.");
+    }
+    const type = nonempty(user.type)?.toLowerCase() ?? await githubAccountType(username);
+    if (type !== "user") {
+      throw new HttpError(422, "personal_profile_required", "A verified personal GitHub profile is required for enrichment.");
     }
 
     const location = nonempty(user.location)?.slice(0, 300) ?? null;

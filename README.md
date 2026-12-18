@@ -80,7 +80,7 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 | `CALLKARO_WEBHOOK_SECRET` | Empty | Shared secret for the `X-CallKaro-Webhook-Secret` header. |
 | `TEST_PHONE_NUMBER` | Empty | E.164 number controlled by the team for test calls. Example reserved placeholder `+12025550199`. |
 | `ALLOW_LIVE_CALLS` | `false` | `true` enables confirmed live calls in persistent mode. |
-| `JUDGE_ENABLED` | `false` | `true` enables background judging and manual reruns. |
+| `JUDGE_ENABLED` | `false` | `true` enables background judging and manual reruns in persistent mode. |
 | `OPENAI_API_KEY` | Empty | Server-side key for the OpenAI Responses API. |
 | `OPENAI_JUDGE_MODEL` | Empty | OpenAI model ID with strict structured output support. |
 | `ENRICHMENT_ENABLED` | `false` | `true` enables GitHub enrichment in persistent mode. |
@@ -94,7 +94,7 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 3. Set `CALLKARO_API_KEY`, `CALLKARO_AGENT_ID`, and a team-controlled `TEST_PHONE_NUMBER`. Keep `ALLOW_LIVE_CALLS=false` while testing. Submit `{"mode":"test"}` and verify the webhook stores the transcript, recording URL, and typed extraction on the returned dashboard call ID.
 4. Inspect the raw extraction on the full call response and compare it with the configured variables. The fixture and docs cover the expected envelope. The exact extraction shapes and spelling for your live agent still need confirmation.
 
-In persistent mode, test calls only dial the configured test phone. If it matches the applicant phone, the request is rejected. Live calls require both `ALLOW_LIVE_CALLS=true` and `{"mode":"live","confirm":true}`. The call endpoint allows 2 attempts per candidate and 12 total in each fixed minute. A call stays pending if the provider result is ambiguous. Check CallKaro history before retrying an ambiguous request.
+In persistent mode, test calls only dial the configured test phone. If it matches the applicant phone, the request is rejected. Live calls require both `ALLOW_LIVE_CALLS=true` and `{"mode":"live","confirm":true}`. The call endpoint allows 2 attempts per candidate and 12 total in each fixed minute. A call stays pending if the provider result is ambiguous. Check CallKaro history before retrying an ambiguous request. If CallKaro accepts the dial and the database link fails, the API returns HTTP 202 with the existing call ID and `status: "pending"`. Poll that call ID while the webhook reconciles it. Test calls remain visible in call history and are excluded from applicant screening summaries and rankings.
 
 The webhook uses `callSid` to keep one finalized call per provider call. It checks a stored provider SID first, then app call ID or candidate ID in metadata. Unmatched calls are retained without a candidate. It stores the raw envelope alongside the normalized fields. Once stored, webhook delivery returns 200. The background judge can be rerun from `POST /api/calls/[id]/judge`. A difference of two technical points or any recommendation mismatch flags the call for HR review. Judge failures are recorded on the call. Review should use the interview evidence and the transcript.
 
@@ -102,7 +102,7 @@ See [CallKaro outbound call](https://docs.callkaro.ai/api-reference/outbound-cal
 
 ## Enrichment and priority
 
-The enrichment route reads an applicant's stored HTTPS GitHub profile URL and calls Monid `POST /v1/run` with `provider: "litescrape"`, `endpoint: "/github/user"`, and `input: {username}`. The catalog and provider docs describe this route and input. Confirm the live Monid input and output with one applicant-approved profile before enabling it for the team. Successful results are cached for 24 hours. Each upstream attempt, including an error, uses one quota slot.
+The enrichment route reads an applicant's stored HTTPS GitHub profile URL and calls Monid `POST /v1/run` with `provider: "litescrape"`, `endpoint: "/github/user"`, and `input: {username}`. The catalog and provider docs describe this route and input. Confirm the live Monid input and output with one applicant-approved profile before enabling it for the team. Only verified personal accounts receive scores. If Monid omits the account type, the server checks the same username through GitHub’s public API. Prior cached results without account verification are refreshed on the next enrichment request. Successful results are cached for 24 hours. Each upstream attempt, including an error, uses one quota slot.
 
 Only allowlisted public profile signals are stored. A missing city can get a GitHub location suggestion with `verified: false`. The original city remains as entered. The GitHub-only integration leaves LinkedIn and suggested college empty.
 
@@ -117,4 +117,4 @@ Call priority is deterministic and separate from technical scoring.
 
 Missing signals contribute zero. A score of 0 to 100 and the reasons are stored with the enrichment. `sort=priority` ranks higher values first, then falls back to recency for ties. `sort=score` ranks by the latest judge score when present, then uses the platform score when no judge score exists. `sort=recent` sorts by latest call time or applicant creation time.
 
-See [Monid REST quickstart](https://monid.ai/docs/guide/quickstart-api.md), [Monid GitHub catalog](https://monid.ai/tools/github), and [Litescrape GitHub input reference](https://litescrape.com/docs/github-user).
+See [Monid REST quickstart](https://monid.ai/docs/guide/quickstart-api.md), [Monid GitHub catalog](https://monid.ai/tools/github), [Litescrape GitHub input reference](https://litescrape.com/docs/github-user), and [GitHub public user lookup](https://docs.github.com/en/rest/users/users#get-a-user).

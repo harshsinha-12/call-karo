@@ -187,7 +187,7 @@ export class MemoryRepository implements Repository {
 
   private async view(candidate: CandidateRecord) {
     const [calls, enrichment] = await Promise.all([this.candidateCalls(candidate.id), this.getEnrichment(candidate.id)]);
-    return candidateView(candidate, calls[0], enrichment);
+    return candidateView(candidate, calls.find((call) => call.mode !== "test"), enrichment);
   }
 }
 

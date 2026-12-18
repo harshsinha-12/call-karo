@@ -46,7 +46,13 @@ export function POST(request: Request, context: { params: Promise<{ id: string }
       if (error instanceof CallKaroError && error.rejected) await repo.settleOutboundCall(call.id, null, "failed");
       throw error;
     }
-    const status = await repo.settleOutboundCall(call.id, sid, "queued");
-    return json<CallResponse>({ callId: call.id, status });
+    try {
+      const status = await repo.settleOutboundCall(call.id, sid, "queued");
+      return json<CallResponse>({ callId: call.id, status });
+    } catch {
+      // CallKaro accepted the dial. The webhook can reconcile the existing row via app_call_id.
+      console.error("Could not link accepted outbound call", call.id);
+      return json<CallResponse>({ callId: call.id, status: "pending" }, 202);
+    }
   });
 }

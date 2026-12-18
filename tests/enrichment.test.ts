@@ -15,6 +15,7 @@ function enrich(id: string) {
 
 describe("Monid applicant enrichment", () => {
   const monid = vi.fn<typeof fetch>();
+  let repo: MemoryRepository;
   beforeEach(() => {
     monid.mockReset();
     vi.stubGlobal("fetch", monid);
@@ -24,7 +25,8 @@ describe("Monid applicant enrichment", () => {
     vi.stubEnv("MONID_DAILY_CAP", "1");
     vi.stubEnv("MONID_API_KEY", "fixture-key");
     vi.stubEnv("ENRICHMENT_ENABLED", "true");
-    vi.mocked(repository).mockReturnValue(new MemoryRepository([first, second], []));
+    repo = new MemoryRepository([first, second], []);
+    vi.mocked(repository).mockReturnValue(repo);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -35,7 +37,7 @@ describe("Monid applicant enrichment", () => {
     monid.mockResolvedValueOnce(Response.json({
       status: "COMPLETED",
       output: { user: {
-        login: "example-applicant-1", public_repos: 4, followers: 3,
+        login: "example-applicant-1", type: "User", public_repos: 4, followers: 3,
         location: "Pune", bio: "Writes example code", email: "example@example.invalid",
       } },
     }));
@@ -54,6 +56,45 @@ describe("Monid applicant enrichment", () => {
     expect(JSON.parse(String(options?.body))).toEqual({
       provider: "litescrape", endpoint: "/github/user", input: { username: "example-applicant-1" },
     });
+  });
+
+  it.each([404, 200])("maps a missing profile to 422 when Monid returns HTTP %s", async (status) => {
+    monid.mockResolvedValueOnce(Response.json({
+      status: "COMPLETED", providerResponse: { httpStatus: 404 }, output: null,
+    }, { status }));
+    const response = await enrich(first.id);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "profile_not_found" } });
+    expect(await repo.getEnrichment(first.id)).toBeNull();
+    expect(monid).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { type: "User", status: 200 },
+    { type: "Organization", status: 422 },
+    { type: undefined, status: 422 },
+  ])("checks missing Monid account type against GitHub and handles $type", async ({ type, status }) => {
+    monid.mockResolvedValueOnce(Response.json({
+      status: "COMPLETED", output: { user: { login: "example-applicant-1", public_repos: 20 } },
+    }));
+    monid.mockResolvedValueOnce(Response.json({ login: "example-applicant-1", type }));
+    expect((await enrich(first.id)).status).toBe(status);
+    expect(monid.mock.calls[1][0]).toBe("https://api.github.com/users/example-applicant-1");
+    const cached = await repo.getEnrichment(first.id);
+    if (status === 200) expect(cached?.priority_score).toBe(60);
+    else expect(cached).toBeNull();
+  });
+
+  it("rejects a known organization before computing or caching a score", async () => {
+    monid.mockResolvedValueOnce(Response.json({
+      status: "COMPLETED",
+      output: { user: { login: "example-applicant-1", type: "Organization", public_repos: 20 } },
+    }));
+    const response = await enrich(first.id);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "personal_profile_required" } });
+    expect(await repo.getEnrichment(first.id)).toBeNull();
+    expect(monid).toHaveBeenCalledTimes(1);
   });
 
   it("makes no calls when disabled or the applicant does not exist", async () => {
