@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { ingestionSchema, type EndedCall, type WebhookMatch } from "./call-ended";
 import {
   callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
   type CallRequest, type CreateCandidateRequest,
@@ -83,6 +84,12 @@ export class SupabaseRepository implements Repository {
   async settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed") {
     return callStatusSchema.parse(await this.rpc("settle_outbound_call", {
       target_id: id, provider_sid: sid, new_status: status,
+    }));
+  }
+
+  async ingestEndedCall(input: EndedCall, match: WebhookMatch) {
+    return ingestionSchema.parse(await this.rpc("ingest_ended_call", {
+      payload: input, target_id: match.callId, metadata_candidate_id: match.candidateId,
     }));
   }
 

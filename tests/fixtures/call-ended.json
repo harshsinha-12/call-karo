@@ -1,0 +1,25 @@
+{
+  "event": "call_ended",
+  "data": {
+    "callSid": "fixture-call-ended",
+    "recordingUrl": "https://example.invalid/recording.mp3",
+    "transcription": "Agent: How would you detect a cycle?\nApplicant: I would move two pointers at different speeds.",
+    "call_duration": 201,
+    "hangup_reason": "PARTICIPANT_REMOVED",
+    "call_metadata": { "candidate_id": "00000000-0000-4000-8000-000000000001", "name": "Aarav Sample" },
+    "post_call": {
+      "callOutcome": "Completed",
+      "technicalScore": { "value": "4" },
+      "communication_score": 3,
+      "language_used": "hinglish",
+      "interview_completed": "yes",
+      "evidence": ["I would move two pointers at different speeds."],
+      "recommendation": "shortlist"
+    },
+    "post_call_detail": { "grad_year": { "value": 2024 }, "hr_summary": { "value": "Explained the two-pointer approach." } },
+    "functions_called": [],
+    "disposition_reason": "Interview finished",
+    "conversion_status": true,
+    "call_link": "https://example.invalid/calls/fixture-call-ended"
+  }
+}

@@ -1,4 +1,5 @@
 import "server-only";
+import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
 import type { Call, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment } from "./contract";
 import { demoCalls, demoCandidates } from "./seed";
@@ -14,6 +15,7 @@ export interface Repository {
   createOutboundCall(candidateId: string, mode: CallRequest["mode"]): Promise<Call>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
+  ingestEndedCall(input: EndedCall, match: WebhookMatch): Promise<{ id: string; firstDelivery: boolean }>;
 }
 
 export function candidateView(record: CandidateRecord, call?: Call | null, enrichment?: Enrichment | null): Candidate {
@@ -36,6 +38,7 @@ export function candidateView(record: CandidateRecord, call?: Call | null, enric
 export class MemoryRepository implements Repository {
   protected candidates: CandidateRecord[];
   protected calls: Call[];
+  private rawWebhooks = new Map<string, EndedCall["raw_webhook"]>();
   protected enrichments = new Map<string, Enrichment>();
 
   constructor(candidates = demoCandidates, calls = demoCalls) {
@@ -85,11 +88,41 @@ export class MemoryRepository implements Repository {
   async settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed") {
     const call = this.calls.find((item) => item.id === id);
     if (!call) throw new Error("Outbound call row is missing");
-    if (call.status !== "ended") {
+    if (call.status === "pending" && sid) {
+      const orphan = this.calls.find((item) => item.callkaro_call_sid === sid && item.id !== id);
+      if (orphan) {
+        if (orphan.mode !== null) throw new Error("Call SID belongs to another outbound call");
+        const { candidate_id, mode, created_at } = call;
+        Object.assign(call, orphan, { id, candidate_id, mode, created_at });
+        this.calls = this.calls.filter((item) => item !== orphan);
+      }
+    }
+    if (call.status === "pending") {
       call.callkaro_call_sid = sid;
       call.status = status;
     }
     return call.status;
+  }
+
+  async ingestEndedCall(input: EndedCall, match: WebhookMatch) {
+    const existing = this.calls.find((call) => call.callkaro_call_sid === input.callkaro_call_sid)
+      ?? this.calls.find((call) => call.id === match.callId && call.mode !== null && !call.callkaro_call_sid
+        && (!match.candidateId || call.candidate_id === match.candidateId));
+    if (existing?.status === "ended") return { id: existing.id, firstDelivery: false };
+
+    const { raw_webhook, ...fields } = input;
+    const id = existing?.id ?? randomUUID();
+    const now = new Date().toISOString();
+    const candidate = this.candidates.find((item) => item.id === match.candidateId);
+    const snapshot: Call = {
+      id, ...fields, status: "ended", candidate_id: existing?.candidate_id ?? candidate?.id ?? null,
+      mode: existing?.mode ?? null, created_at: existing?.created_at ?? now, ended_at: now,
+      judge: null, judge_error: null,
+    };
+    this.rawWebhooks.set(input.callkaro_call_sid, raw_webhook);
+    if (existing) Object.assign(existing, snapshot);
+    else this.calls.push(snapshot);
+    return { id, firstDelivery: true };
   }
 
   async getEnrichment(id: string): Promise<Enrichment | null> {
