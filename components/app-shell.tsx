@@ -16,7 +16,6 @@ const nav = [
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { candidates } = useData();
-  if (path === "/login") return <>{children}</>;
   const counts: Record<string, number | undefined> = {
     "/": candidates?.length,
     "/calls": candidates?.filter((c) => c.latestCall).length,
@@ -24,7 +23,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/candidates") : path.startsWith(href));
 
   return (
-    <div className="min-h-screen lg:pl-60">
+    <div className="min-h-screen overflow-x-clip lg:pl-60">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-surface lg:flex">
         <Brand />
         <nav aria-label="Main" className="flex flex-col gap-0.5 px-4 pt-1">
@@ -49,7 +48,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-3 lg:hidden">
         <Brand compact />
         <nav aria-label="Main" className="flex gap-1">
           {nav.map(({ href, label }) => (
@@ -61,7 +60,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-6 sm:px-8 lg:px-12 lg:pt-8">
+      <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-6 sm:px-8 xl:px-12 lg:pt-8">
         {children}
       </main>
     </div>

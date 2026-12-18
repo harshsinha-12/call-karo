@@ -17,17 +17,19 @@ type Props = {
   onCall?: (c: Candidate) => void;
 };
 
-function template(showPriority: boolean, showJudge: boolean) {
-  return ["minmax(220px,1.7fr)", showPriority && "140px", "minmax(150px,1fr)", "84px", showJudge && "84px", "120px", "108px"]
-    .filter(Boolean).join(" ");
+function columns(showPriority: boolean, showJudge: boolean) {
+  const cols: [string, number][] = [["minmax(180px,1.7fr)", 180], ...(showPriority ? [["120px", 120] as [string, number]] : []),
+    ["minmax(130px,1fr)", 130], ["70px", 70], ...(showJudge ? [["70px", 70] as [string, number]] : []), ["112px", 112], ["96px", 96]];
+  return { template: cols.map(([t]) => t).join(" "), min: cols.reduce((n, [, w]) => n + w + 16, 40 - 16) };
 }
 
 export function CandidateTable({ rows, loading, error, onRetry, showPriority, showJudge, hasFilter, onClear, onCall }: Props) {
-  const cols = template(showPriority, showJudge);
+  const { template: cols, min } = columns(showPriority, showJudge);
   const head = ["Candidate", showPriority && "Priority", "Call result", "Agent", showJudge && "Judge", "Verdict", ""].filter((h) => h !== false);
 
   return (
-    <div role="table" aria-label="Candidates" className="overflow-hidden rounded-xl border border-line bg-surface">
+    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+    <div role="table" aria-label="Candidates" style={{ "--table-min": `${min}px` } as React.CSSProperties} className="md:min-w-[var(--table-min)]">
       <div role="row" style={{ gridTemplateColumns: cols }} className="t-label hidden items-center gap-4 border-b border-line bg-sunken px-5 py-2.5 text-ink-3 md:grid">
         {head.map((h, i) => <div role="columnheader" key={i} className={h === "" ? "sr-only" : ""}>{h || "Action"}</div>)}
       </div>
@@ -107,6 +109,7 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
           </div>
         );
       })}
+    </div>
     </div>
   );
 }
