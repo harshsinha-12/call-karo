@@ -1,6 +1,6 @@
 import { featureFlags } from "@/lib/env";
 import { handle, HttpError, json, requireId } from "@/lib/http";
-import { fetchEnrichment, githubUsername, monidConfig } from "@/lib/monid";
+import { enrichmentSources, fetchEnrichment, monidConfig } from "@/lib/monid";
 import { repository } from "@/lib/repository";
 
 export const maxDuration = 40;
@@ -12,16 +12,19 @@ export function POST(_request: Request, context: { params: Promise<{ id: string 
     const repo = repository();
     const candidate = await repo.getCandidate(id);
     if (!candidate) throw new HttpError(404, "not_found", "Candidate not found.");
-    const username = githubUsername(candidate.github_url);
-    if (!username) throw new HttpError(422, "github_profile_required", "Add an applicant GitHub profile URL first.");
+    const sources = enrichmentSources(candidate);
+    if (!sources.github && !sources.linkedin) {
+      throw new HttpError(422, "profile_required", "Add an applicant GitHub or LinkedIn profile URL first.");
+    }
 
     const { key, cap } = monidConfig();
-    const reservation = await repo.reserveEnrichment(id, cap);
+    const reservation = await repo.reserveEnrichment(id, cap, sources);
     if (reservation.status === "cached") return json(reservation.enrichment);
     if (reservation.status === "cap_reached") throw new HttpError(429, "enrichment_cap_reached", "Today's enrichment cap has been reached.");
     if (reservation.status === "in_progress") throw new HttpError(409, "enrichment_in_progress", "Enrichment is already running.");
+    if (reservation.status === "profile_changed") throw new HttpError(409, "profile_changed", "The applicant's profile changed. Refresh and try again.");
     try {
-      const enrichment = await fetchEnrichment(key, username, candidate);
+      const enrichment = await fetchEnrichment(key, sources, candidate);
       await repo.finishEnrichment(id, reservation.leaseId, enrichment);
       return json(enrichment);
     } catch (error) {

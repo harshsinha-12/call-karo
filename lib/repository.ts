@@ -1,5 +1,6 @@
 import "server-only";
-import type { EnrichmentReservation } from "./monid";
+import type { OutboundReservation } from "./callkaro";
+import type { EnrichmentReservation, EnrichmentSources } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
@@ -16,11 +17,10 @@ export interface Repository {
   getCall(id: string): Promise<Call | null>;
   getCallBySid(sid: string): Promise<Call | null>;
   saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate): Promise<void>;
-  takeCallRateSlot(candidateId: string): Promise<boolean>;
-  createOutboundCall(candidateId: string, mode: CallRequest["mode"]): Promise<Call>;
+  beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null): Promise<OutboundReservation>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
-  reserveEnrichment(id: string, cap: number): Promise<EnrichmentReservation>;
+  reserveEnrichment(id: string, cap: number, sources: EnrichmentSources): Promise<EnrichmentReservation>;
   finishEnrichment(id: string, leaseId: string, result: Enrichment | null): Promise<void>;
   ingestEndedCall(input: EndedCall, match: WebhookMatch): Promise<{ id: string; firstDelivery: boolean }>;
 }
@@ -50,6 +50,7 @@ export function showCandidateCalls(candidate: Candidate, includeTest: boolean): 
 export class MemoryRepository implements Repository {
   protected candidates: CandidateRecord[];
   protected calls: Call[];
+  private outboundKeys = new Map<string, string>();
   private callRate = { minute: -1, total: 0, byCandidate: new Map<string, number>() };
   private judgeAttempts = new Map<string, string>();
   private enrichmentLeases = new Map<string, { leaseId: string; expiresAt: number }>();
@@ -106,7 +107,24 @@ export class MemoryRepository implements Repository {
     call.judge_error = update.error;
   }
 
-  async takeCallRateSlot(candidateId: string) {
+  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null): Promise<OutboundReservation> {
+    const recentCutoff = Date.now() - 60000;
+    const existing = this.calls.findLast((call) => {
+      if (call.candidate_id !== candidateId || call.mode !== mode) return false;
+      const previousKey = this.outboundKeys.get(call.id) ?? null;
+      if (previousKey !== key) return false;
+      return key !== null || call.status === "pending" || call.status === "queued"
+        || (call.status === "ended" && Date.parse(call.ended_at ?? call.created_at) >= recentCutoff);
+    });
+    if (existing) return { kind: "reused", callId: existing.id, status: existing.status };
+    if (!this.takeCallRateSlot(candidateId)) return { kind: "rate_limited" };
+
+    const call = this.createOutboundCall(candidateId, mode);
+    if (key !== null) this.outboundKeys.set(call.id, key);
+    return { kind: "created", callId: call.id, status: call.status };
+  }
+
+  private takeCallRateSlot(candidateId: string) {
     const minute = Math.floor(Date.now() / 60000);
     if (this.callRate.minute !== minute) this.callRate = { minute, total: 0, byCandidate: new Map() };
     const attempts = this.callRate.byCandidate.get(candidateId) ?? 0;
@@ -116,7 +134,7 @@ export class MemoryRepository implements Repository {
     return true;
   }
 
-  async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
+  createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
     const call: Call = {
       id: randomUUID(), candidate_id: candidateId, mode, status: "pending", callkaro_call_sid: null,
       created_at: new Date().toISOString(), ended_at: null, transcript: null, recordingUrl: null,
@@ -170,15 +188,23 @@ export class MemoryRepository implements Repository {
     return this.enrichments.get(id) ?? null;
   }
 
-  async reserveEnrichment(id: string, cap: number): Promise<EnrichmentReservation> {
+  async reserveEnrichment(id: string, cap: number, sources: EnrichmentSources): Promise<EnrichmentReservation> {
     const now = Date.now();
+    const candidate = this.candidates.find((item) => item.id === id);
+    if (!candidate || candidate.github_url !== sources.github_url || candidate.linkedin_url !== sources.linkedin_url) {
+      return { status: "profile_changed" };
+    }
     const enrichment = this.enrichments.get(id);
-    if (enrichment && Date.parse(enrichment.enriched_at) > now - 86400000) return { status: "cached", enrichment };
+    if (enrichment && Date.parse(enrichment.enriched_at) > now - 86400000
+      && Boolean(enrichment.github) === Boolean(sources.github) && Boolean(enrichment.linkedin) === Boolean(sources.linkedin)) {
+      return { status: "cached", enrichment };
+    }
     if ((this.enrichmentLeases.get(id)?.expiresAt ?? 0) > now) return { status: "in_progress" };
     const day = new Date(now).toISOString().slice(0, 10);
     if (this.enrichmentBudget.day !== day) this.enrichmentBudget = { day, count: 0 };
-    if (this.enrichmentBudget.count >= cap) return { status: "cap_reached" };
-    this.enrichmentBudget.count += 1;
+    const count = Number(Boolean(sources.github)) + Number(Boolean(sources.linkedin));
+    if (count < 1 || this.enrichmentBudget.count + count > cap) return { status: "cap_reached" };
+    this.enrichmentBudget.count += count;
     const leaseId = randomUUID();
     this.enrichmentLeases.set(id, { leaseId, expiresAt: now + 60000 });
     return { status: "reserved", leaseId };

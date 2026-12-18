@@ -11,9 +11,9 @@ const candidate = demoCandidates[1];
 const testPhone = "+12025550199";
 const outbound = vi.fn<typeof fetch>();
 
-function submit(mode: "test" | "live", confirm?: boolean) {
+function submit(mode: "test" | "live", confirm?: boolean, key?: string) {
   const request = new Request(`http://localhost/api/candidates/${candidate.id}/call`, {
-    method: "POST", body: JSON.stringify({ mode, confirm }),
+    method: "POST", body: JSON.stringify({ mode, confirm }), headers: key ? { "Idempotency-Key": key } : {},
   });
   return POST(request, { params: Promise.resolve({ id: candidate.id }) });
 }
@@ -87,9 +87,10 @@ describe("outbound call safeguards", () => {
     vi.stubEnv("TEST_PHONE_NUMBER", undefined);
     vi.stubEnv("ALLOW_LIVE_CALLS", "true");
     expect((await submit("live", true)).status).toBe(403);
-    expect((await submit("test")).status).toBe(200);
-    expect((await submit("test")).status).toBe(200);
-    expect((await submit("test")).status).toBe(429);
+    expect((await submit("test", undefined, "first")).status).toBe(200);
+    expect((await submit("test", undefined, "first")).status).toBe(200);
+    expect((await submit("test", undefined, "second")).status).toBe(200);
+    expect((await submit("test", undefined, "third")).status).toBe(429);
     expect(outbound).not.toHaveBeenCalled();
   });
 
@@ -104,6 +105,9 @@ describe("outbound call safeguards", () => {
       const { callId, status } = await response.json();
       expect(status).toBe("pending");
       expect(await repo.getCall(callId)).toMatchObject({ status: "pending", callkaro_call_sid: null });
+      const retry = await submit("live", true);
+      expect(retry.status).toBe(202);
+      expect(await retry.json()).toEqual({ callId, status: "pending" });
       expect(outbound).toHaveBeenCalledTimes(1);
       const metadata = JSON.parse(String(outbound.mock.calls[0][1]?.body)).metadata;
       const { call, match } = parseCallEnded(webhookEnvelopeSchema.parse({
@@ -111,9 +115,28 @@ describe("outbound call safeguards", () => {
       }));
       expect(await repo.ingestEndedCall(call, match)).toEqual({ id: callId, firstDelivery: true });
       expect(await repo.getCall(callId)).toMatchObject({ status: "ended", callkaro_call_sid: fixture.data.callSid });
+      const afterWebhook = await submit("live", true);
+      expect(await afterWebhook.json()).toEqual({ callId, status: "ended" });
+      expect(outbound).toHaveBeenCalledTimes(1);
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("reuses an explicitly keyed call across concurrent requests and after it ends", async () => {
+    outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: fixture.data.callSid }));
+    const responses = await Promise.all([submit("test", undefined, "action-1"), submit("test", undefined, "action-1")]);
+    const results = await Promise.all(responses.map((response) => response.json()));
+    expect(responses.every((response) => response.ok)).toBe(true);
+    expect(results[0].callId).toBe(results[1].callId);
+    expect(outbound).toHaveBeenCalledTimes(1);
+    const { call, match } = parseCallEnded(webhookEnvelopeSchema.parse(fixture));
+    await repo.ingestEndedCall(call, match);
+    vi.setSystemTime(new Date("2026-12-19T00:00:00Z"));
+    expect(await (await submit("test", undefined, "action-1")).json()).toEqual({
+      callId: results[0].callId, status: "ended",
+    });
+    expect(outbound).toHaveBeenCalledTimes(1);
   });
 
   it("records failures without automatically retrying ambiguous provider results", async () => {

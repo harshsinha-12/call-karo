@@ -1,11 +1,12 @@
 import "server-only";
 import { z } from "zod";
+import { outboundReservationSchema } from "./callkaro";
 import { ingestionSchema, type EndedCall, type WebhookMatch } from "./call-ended";
 import {
   callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
   type CallRequest, type CreateCandidateRequest, type Enrichment,
 } from "./contract";
-import { enrichmentReservationSchema } from "./monid";
+import { enrichmentReservationSchema, type EnrichmentSources } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { Call } from "./contract";
 import type { Repository } from "./repository";
@@ -94,16 +95,10 @@ export class SupabaseRepository implements Repository {
     });
   }
 
-  async takeCallRateSlot(candidateId: string) {
-    return databaseResult(z.boolean(), await this.rpc("take_call_rate_slot", { target_id: candidateId }));
-  }
-
-  async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
-    const payload = await this.request("calls", {}, {
-      method: "POST", headers: { Prefer: "return=representation" },
-      body: JSON.stringify({ candidate_id: candidateId, mode, status: "pending" }),
-    });
-    return databaseResult(z.tuple([callSchema]), payload)[0];
+  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null) {
+    return databaseResult(outboundReservationSchema, await this.rpc("begin_outbound_call", {
+      target_id: candidateId, call_mode: mode, request_key: key,
+    }));
   }
 
   async settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed") {
@@ -118,14 +113,18 @@ export class SupabaseRepository implements Repository {
     }));
   }
 
-  async reserveEnrichment(id: string, cap: number) {
-    return databaseResult(enrichmentReservationSchema, await this.rpc("reserve_enrichment", { target_id: id, daily_cap: cap }));
+  async reserveEnrichment(id: string, cap: number, sources: EnrichmentSources) {
+    return databaseResult(enrichmentReservationSchema, await this.rpc("reserve_profile_enrichment", {
+      target_id: id, daily_cap: cap, sources,
+    }));
   }
 
   async finishEnrichment(id: string, leaseId: string, result: Enrichment | null) {
-    const verifiedResult = result?.github
-      ? { ...result, github: { ...result.github, personal_account_verified: true } }
-      : result;
+    const verifiedResult = result ? {
+      ...result,
+      github: result.github ? { ...result.github, personal_account_verified: true } : null,
+      linkedin: result.linkedin ? { ...result.linkedin, personal_profile_verified: true } : null,
+    } : null;
     await this.rpc("finish_enrichment", { target_id: id, reservation_id: leaseId, result: verifiedResult });
   }
 

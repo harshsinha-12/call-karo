@@ -84,7 +84,13 @@ export const enrichmentSchema = z.object({
     updated_at: z.string().nullable(),
     has_bio: z.boolean(),
   }).nullable(),
-  linkedin: z.object({ profile_url: z.string() }).nullable(),
+  linkedin: z.object({
+    profile_url: z.string(),
+    headline: z.string().nullable().optional(),
+    current_role: z.string().nullable().optional(),
+    years_experience: z.number().nonnegative().optional(),
+    education_present: z.boolean().optional(),
+  }).nullable(),
   suggested: z.object({ college: suggestionSchema.nullable(), city: suggestionSchema.nullable() }),
   priority_score: prioritySchema.shape.score,
   priority_reasons: prioritySchema.shape.reasons,
@@ -94,6 +100,7 @@ export type Enrichment = z.infer<typeof enrichmentSchema>;
 export const callStatusSchema = z.enum(["pending", "queued", "ended", "failed"]);
 export const callRequestSchema = z.object({ mode: z.enum(["test", "live"]), confirm: z.boolean().optional() });
 export type CallRequest = z.infer<typeof callRequestSchema>;
+export const outboundIdempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, "Invalid Idempotency-Key");
 export const callResponseSchema = z.object({ callId: z.uuid(), status: callStatusSchema });
 export type CallResponse = z.infer<typeof callResponseSchema>;
 export const callSchema = z.object({
