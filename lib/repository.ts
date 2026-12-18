@@ -1,4 +1,5 @@
 import "server-only";
+import type { OutboundReservation } from "./callkaro";
 import type { EnrichmentReservation } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
@@ -16,8 +17,7 @@ export interface Repository {
   getCall(id: string): Promise<Call | null>;
   getCallBySid(sid: string): Promise<Call | null>;
   saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate): Promise<void>;
-  takeCallRateSlot(candidateId: string): Promise<boolean>;
-  createOutboundCall(candidateId: string, mode: CallRequest["mode"]): Promise<Call>;
+  beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null): Promise<OutboundReservation>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
   reserveEnrichment(id: string, cap: number): Promise<EnrichmentReservation>;
@@ -50,6 +50,7 @@ export function showCandidateCalls(candidate: Candidate, includeTest: boolean): 
 export class MemoryRepository implements Repository {
   protected candidates: CandidateRecord[];
   protected calls: Call[];
+  private outboundKeys = new Map<string, string>();
   private callRate = { minute: -1, total: 0, byCandidate: new Map<string, number>() };
   private judgeAttempts = new Map<string, string>();
   private enrichmentLeases = new Map<string, { leaseId: string; expiresAt: number }>();
@@ -106,7 +107,24 @@ export class MemoryRepository implements Repository {
     call.judge_error = update.error;
   }
 
-  async takeCallRateSlot(candidateId: string) {
+  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null): Promise<OutboundReservation> {
+    const recentCutoff = Date.now() - 60000;
+    const existing = this.calls.findLast((call) => {
+      if (call.candidate_id !== candidateId || call.mode !== mode) return false;
+      const previousKey = this.outboundKeys.get(call.id) ?? null;
+      if (previousKey !== key) return false;
+      return key !== null || call.status === "pending" || call.status === "queued"
+        || (call.status === "ended" && Date.parse(call.ended_at ?? call.created_at) >= recentCutoff);
+    });
+    if (existing) return { kind: "reused", callId: existing.id, status: existing.status };
+    if (!this.takeCallRateSlot(candidateId)) return { kind: "rate_limited" };
+
+    const call = this.createOutboundCall(candidateId, mode);
+    if (key !== null) this.outboundKeys.set(call.id, key);
+    return { kind: "created", callId: call.id, status: call.status };
+  }
+
+  private takeCallRateSlot(candidateId: string) {
     const minute = Math.floor(Date.now() / 60000);
     if (this.callRate.minute !== minute) this.callRate = { minute, total: 0, byCandidate: new Map() };
     const attempts = this.callRate.byCandidate.get(candidateId) ?? 0;
@@ -116,7 +134,7 @@ export class MemoryRepository implements Repository {
     return true;
   }
 
-  async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
+  createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
     const call: Call = {
       id: randomUUID(), candidate_id: candidateId, mode, status: "pending", callkaro_call_sid: null,
       created_at: new Date().toISOString(), ended_at: null, transcript: null, recordingUrl: null,

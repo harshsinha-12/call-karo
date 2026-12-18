@@ -94,6 +94,7 @@ export type Enrichment = z.infer<typeof enrichmentSchema>;
 export const callStatusSchema = z.enum(["pending", "queued", "ended", "failed"]);
 export const callRequestSchema = z.object({ mode: z.enum(["test", "live"]), confirm: z.boolean().optional() });
 export type CallRequest = z.infer<typeof callRequestSchema>;
+export const outboundIdempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, "Invalid Idempotency-Key");
 export const callResponseSchema = z.object({ callId: z.uuid(), status: callStatusSchema });
 export type CallResponse = z.infer<typeof callResponseSchema>;
 export const callSchema = z.object({

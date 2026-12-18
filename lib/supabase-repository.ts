@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { outboundReservationSchema } from "./callkaro";
 import { ingestionSchema, type EndedCall, type WebhookMatch } from "./call-ended";
 import {
   callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
@@ -94,16 +95,10 @@ export class SupabaseRepository implements Repository {
     });
   }
 
-  async takeCallRateSlot(candidateId: string) {
-    return databaseResult(z.boolean(), await this.rpc("take_call_rate_slot", { target_id: candidateId }));
-  }
-
-  async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
-    const payload = await this.request("calls", {}, {
-      method: "POST", headers: { Prefer: "return=representation" },
-      body: JSON.stringify({ candidate_id: candidateId, mode, status: "pending" }),
-    });
-    return databaseResult(z.tuple([callSchema]), payload)[0];
+  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null) {
+    return databaseResult(outboundReservationSchema, await this.rpc("begin_outbound_call", {
+      target_id: candidateId, call_mode: mode, request_key: key,
+    }));
   }
 
   async settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed") {

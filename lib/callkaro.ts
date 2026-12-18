@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { callResponseSchema } from "./contract";
 import { HttpError } from "./http";
 
 export const callSidSchema = z.string().trim().min(1).max(256);
@@ -7,6 +8,13 @@ const outboundResponse = z.union([
   z.object({ status: z.literal("done"), call_sid: callSidSchema }).transform((result) => result.call_sid),
   z.object({ status: z.literal("success"), call_id: callSidSchema }).transform((result) => result.call_id),
 ]);
+
+export const outboundReservationSchema = z.discriminatedUnion("kind", [
+  callResponseSchema.extend({ kind: z.literal("created") }),
+  callResponseSchema.extend({ kind: z.literal("reused") }),
+  z.object({ kind: z.literal("rate_limited") }),
+]);
+export type OutboundReservation = z.infer<typeof outboundReservationSchema>;
 
 export class CallKaroError extends HttpError {
   constructor(readonly rejected: boolean) {
