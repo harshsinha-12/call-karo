@@ -24,12 +24,14 @@ Use Node.js 22.13 or later.
 
 ```sh
 npm ci
+cp .env.example .env.local
+# Set DASHBOARD_PASSWORD in .env.local.
 npm run dev
 ```
 
-With no environment file, `http://localhost:3000/api/candidates` returns 12 fake applicants. Seeded interviews include scores, per-question evidence, example profiles and a generated placeholder recording at `/demo/placeholder.wav`. The recording is a short tone and contains no interview audio. One call is labeled Test. Demo profile data uses no provider quota. Candidate changes and call records are in memory and reset when the server process restarts. Test calls are simulated in demo mode, including when no test phone is configured. Both demo mode and the absence of Supabase configuration select the memory repository.
+The demo runs without provider credentials. Set a local `DASHBOARD_PASSWORD` and sign in to view 12 fake applicants. Scripts can use HTTP Basic with username `hr` on `http://localhost:3000/api/candidates`. Seeded interviews include scores, per-question evidence, example profiles and a generated placeholder recording at `/demo/placeholder.wav`. The recording is a short tone and contains no interview audio. One call is labeled Test. Demo profile data uses no provider quota. Candidate changes and call records are in memory and reset when the server process restarts. Test calls are simulated in demo mode, including when no test phone is configured. Both demo mode and the absence of Supabase configuration select the memory repository.
 
-To replay the fake webhook locally, copy `.env.example` to `.env.local`, set a local `CALLKARO_WEBHOOK_SECRET`, and restart the dev server. Run `npm run webhook:sample` twice. Both responses should be HTTP 200. The seeded Aarav Sample record should have one call for `fixture-call-ended`. For a different dev-server port, run `npm run webhook:sample -- 3100`.
+To replay the fake webhook locally, set a local `CALLKARO_WEBHOOK_SECRET`, and restart the dev server. Run `npm run webhook:sample` twice. Both responses should be HTTP 200. The seeded Aarav Sample record should have one call for `fixture-call-ended`. For a different dev-server port, run `npm run webhook:sample -- 3100`.
 
 ```sh
 npm run lint
@@ -71,15 +73,15 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 
 1. Open your Supabase project's SQL Editor. Run the SQL files in [supabase/migrations](supabase/migrations) in filename order, one file at a time. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
 2. Add the variables below to the Vercel deployment environment you plan to use. Set `DEMO_MODE=false`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `DASHBOARD_PASSWORD` to enable persistence and dashboard authentication. Keep credentials server-side.
-3. Deploy the app and visit the dashboard over HTTPS. Use username `hr` and the shared `DASHBOARD_PASSWORD` when prompted. HTTP clients can use Basic authentication with the same credentials. Webhook requests authenticate with their own header.
+3. Deploy the app and visit `/dashboard` over HTTPS. Sign in with `DASHBOARD_PASSWORD`. HTTP clients can use Basic authentication with username `hr` and the same password. Webhook requests authenticate with their own header.
 4. Add applicants using `POST /api/candidates`. Provide E.164 numbers and optional applicant-submitted profile URLs.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DEMO_MODE` | Auto-detect | `true` forces the fake in-memory repository and skips the dashboard gate. Missing Supabase URL or key also enables demo mode. |
+| `DEMO_MODE` | Auto-detect | `true` forces the fake in-memory repository. Missing Supabase URL or key also enables demo mode. |
 | `SUPABASE_URL` | Empty | Supabase project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Empty | Server-only Supabase secret key or legacy service-role JWT. |
-| `DASHBOARD_PASSWORD` | Empty | Shared dashboard passcode. Persistent mode rejects dashboard access until set. |
+| `DASHBOARD_PASSWORD` | Empty | Shared dashboard passcode. Required for protected dashboard and API routes, including demo. |
 | `CALLKARO_API_KEY` | Empty | Server-only CallKaro API key for outbound calls. |
 | `CALLKARO_AGENT_ID` | Empty | ID of the HireRight SDE Screener agent. |
 | `CALLKARO_WEBHOOK_SECRET` | Empty | Shared secret for the `X-CallKaro-Webhook-Secret` header. |
@@ -132,3 +134,12 @@ See [Monid LinkedIn profile input](https://monid.ai/blog/guides/proxycurl-shutdo
 `GET /api/calls` lists calls newest first. Use `?mode=test` or `?mode=live` to limit the list. Unclassified calls appear in the unfiltered list with `mode: null`. Each summary includes `id`, `candidateId`, `candidateName`, `mode`, `status`, `outcome`, `createdAt`, `technical_score`, `communication_score`, `judge_score`, `judge_communication_score`, `recommendation`, and `needs_review`. Use `GET /api/calls/[id]` for the full transcript and audio URL.
 
 `PATCH /api/candidates/[id]` accepts any nonempty subset of the candidate creation fields and returns the updated candidate detail. Omitted fields retain their values. Send `null` to clear an optional field. A changed GitHub or LinkedIn URL invalidates the enrichment cache and any in-flight reservation for the old URLs.
+
+
+## Dashboard sessions
+
+The landing page, login page, auth endpoints, static assets, and CallKaro webhook are public. Dashboard pages are gated under `/dashboard`. Unauthenticated dashboard page requests redirect to `/login` with a relative `next` parameter. The rest of `/api` requires dashboard authentication and returns JSON errors.
+
+`POST /api/auth/login` accepts `{"passcode":"..."}` and returns `{"authenticated":true}`. It sets the signed `hireright_session` cookie for eight hours with HttpOnly, SameSite=Lax, and Secure in production. `POST /api/auth/logout` clears that cookie and returns `{"authenticated":false}`. Changing the dashboard password invalidates previously signed cookies. Basic authentication remains available for scripts.
+
+The login route allows five attempts per client in each fixed five-minute window. Failed Basic authentication shares that budget. Supabase shares the login counter across server instances when configured. Demo without Supabase uses an in-process counter. Cross-origin sign-in, sign-out, and authenticated writes are rejected.

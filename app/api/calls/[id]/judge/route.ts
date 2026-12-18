@@ -9,7 +9,7 @@ export const maxDuration = 45;
 export function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     if (!featureFlags().judge) throw new HttpError(404, "judge_disabled", "Judge is disabled.");
-    const denied = dashboardAccessError(request);
+    const denied = await dashboardAccessError(request);
     if (denied) return denied;
     const repo = repository();
     const call = await repo.getCall(requireId((await context.params).id));
