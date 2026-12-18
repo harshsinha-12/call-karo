@@ -1,15 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, AudioLines, FlaskConical, Gauge, Languages, MessageSquareQuote, Scale } from "lucide-react";
-import { GitHubIcon, GlobeIcon, LinkedInIcon, XIcon } from "./icons";
+import { REPO_URL, SocialLinks } from "@/components/social-links";
 
-export const SOCIALS = [
-  { label: "LinkedIn", href: "https://www.linkedin.com/in/harshsinha12", Icon: LinkedInIcon },
-  { label: "GitHub", href: "https://github.com/harshsinha-12", Icon: GitHubIcon },
-  { label: "X", href: "https://x.com/sinhaharsh12", Icon: XIcon },
-  { label: "Website", href: "https://harshsinha.dev", Icon: GlobeIcon },
-] as const;
-const REPO = "https://github.com/harshsinha-12/call-karo";
+const REPO = REPO_URL;
 
 const wrap = "mx-auto w-full max-w-[1120px] px-6";
 const primaryBtn = "t-body-m inline-flex items-center justify-center gap-2 rounded-lg border border-primary bg-primary px-[18px] py-2.5 text-on-primary transition-colors hover:bg-[#2a2a2a]";
@@ -165,22 +159,7 @@ export function Landing() {
               <span className="t-body-m" style={{ fontWeight: 600 }}>Screener</span>
             </div>
             <p className="t-body mt-3 max-w-[320px] text-ink-2">An AI interviewer that runs first-round screening calls and reports back.</p>
-            <ul className="mt-5 flex gap-2" aria-label="Social links">
-              {SOCIALS.map(({ label, href, Icon }) => (
-                <li key={label}>
-                  <a href={href} aria-label={label} target="_blank" rel="noopener noreferrer"
-                    className="flex size-9 items-center justify-center rounded-lg border border-line text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
-                    <Icon />
-                  </a>
-                </li>
-              ))}
-              <li>
-                <a href={REPO} aria-label="Source code on GitHub" target="_blank" rel="noopener noreferrer"
-                  className="t-small-m flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
-                  <GitHubIcon /> Repo
-                </a>
-              </li>
-            </ul>
+            <div className="mt-5"><SocialLinks /></div>
           </div>
           <FooterCol title="Product" links={[["How it works", "#how"], ["Features", "#features"], ["FAQ", "#faq"], ["Dashboard", "/dashboard"]]} />
           <div>

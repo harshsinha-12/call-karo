@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Phone, SlidersHorizontal, Users } from "lucide-react";
+import { SocialLinks } from "./social-links";
 import { liveCall } from "@/lib/ui/candidates";
 import { useData } from "./data-provider";
 import { Avatar } from "./ui/avatar";
@@ -24,7 +25,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const active = (href: string) => (href === "/dashboard" ? path === "/dashboard" || path.startsWith("/dashboard/candidates") : path.startsWith(href));
 
   return (
-    <div className="min-h-screen overflow-x-clip lg:pl-60">
+    <div className="flex min-h-screen flex-col overflow-x-clip lg:pl-60">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-surface lg:flex">
         <Brand />
         <nav aria-label="Main" className="flex flex-col gap-0.5 px-4 pt-1">
@@ -61,9 +62,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-6 sm:px-8 xl:px-12 lg:pt-8">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-12 pt-6 sm:px-8 xl:px-12 lg:pt-8">
         {children}
       </main>
+
+      <footer className="border-t border-line">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-8 xl:px-12">
+          <p className="t-small text-ink-3">Screener for HireRight Tech <span aria-hidden>·</span> Built by Harsh Sinha</p>
+          <SocialLinks size="sm" repoLabel="Docs" />
+        </div>
+      </footer>
     </div>
   );
 }
