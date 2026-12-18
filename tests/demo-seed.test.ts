@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { callSchema, enrichmentSchema } from "@/lib/contract";
 import { MemoryRepository } from "@/lib/repository";
-import { demoCalls, demoEnrichments } from "@/lib/seed";
+import { demoCalls, demoCandidates, demoEnrichments } from "@/lib/seed";
 
 it("includes working demo evidence, recorded placeholders, call priority, and a test call", async () => {
   const interviewed = demoCalls.filter((call) => call.judge);
@@ -28,4 +28,15 @@ it("includes working demo evidence, recorded placeholders, call priority, and a 
   const tone = await readFile(new URL("../public/demo/placeholder.wav", import.meta.url));
   expect(tone.subarray(0, 4).toString()).toBe("RIFF");
   expect(tone.subarray(8, 12).toString()).toBe("WAVE");
+});
+
+it("uses the same reserved fictional LinkedIn URL for the candidate and seed enrichment", () => {
+  for (const candidate of demoCandidates) {
+    expect(candidate.linkedin_url).toMatch(/^https:\/\/example\.invalid\/in\/fictional-demo-\d+$/);
+  }
+  for (const enrichment of demoEnrichments) {
+    expect(enrichment.linkedin?.profile_url).toBe(
+      demoCandidates.find((candidate) => candidate.id === enrichment.candidate_id)?.linkedin_url,
+    );
+  }
 });

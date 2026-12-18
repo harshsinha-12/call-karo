@@ -18,6 +18,8 @@ const names = [
 const date = (day: number) => new Date(Date.UTC(2026, 0, day)).toISOString();
 const id = (group: string, index: number) => `00000000-0000-4000-${group}-${String(index + 1).padStart(12, "0")}`;
 
+const demoLinkedInUrl = (index: number) => `https://example.invalid/in/fictional-demo-${index + 1}`;
+
 export const demoCandidates: CandidateRecord[] = names.map((name, index) => ({
   id: id("8000", index),
   name,
@@ -26,7 +28,7 @@ export const demoCandidates: CandidateRecord[] = names.map((name, index) => ({
   city: index % 5 === 2 ? null : ["Pune", "Bengaluru", "Delhi"][index % 3],
   graduation_year: 2022 + index % 5,
   github_url: null,
-  linkedin_url: null,
+  linkedin_url: demoLinkedInUrl(index),
   created_at: date(index + 1),
 }));
 
@@ -82,25 +84,24 @@ export const demoCalls: Call[] = outcomes.map((outcome, index) => {
   };
 });
 
-export const demoEnrichments: Enrichment[] = demoCandidates
-  .filter((candidate) => demoCalls.some((call) => call.candidate_id === candidate.id && call.judge))
-  .map((candidate, index) => {
-    const github = {
-      username: `fictional-demo-${index + 1}`, public_repos: 4 + index * 2,
-      followers: 2 + index, has_bio: true, updated_at: date(index + 1),
-    };
-    const linkedin = {
-      profile_url: `https://example.invalid/in/fictional-demo-${index + 1}`,
-      headline: "Software Developer", current_role: "Software Developer",
-      years_experience: index + 1, education_present: true,
-    };
-    const priority = combinePriorities(computePriority(github, true), computeLinkedInPriority(linkedin));
-    return {
-      candidate_id: candidate.id, enriched_at: date(index + 1), github, linkedin,
-      suggested: {
-        city: candidate.city ? null : { value: "Pune", source: "github", verified: false },
-        college: candidate.college ? null : { value: "Example Technical College", source: "linkedin", verified: false },
-      },
-      priority_score: priority.score, priority_reasons: priority.reasons,
-    };
-  });
+export const demoEnrichments: Enrichment[] = demoCandidates.flatMap((candidate, index) => {
+  if (!demoCalls.some((call) => call.candidate_id === candidate.id && call.judge)) return [];
+  const github = {
+    username: `fictional-demo-${index + 1}`, public_repos: 4 + index * 2,
+    followers: 2 + index, has_bio: true, updated_at: date(index + 1),
+  };
+  const linkedin = {
+    profile_url: demoLinkedInUrl(index),
+    headline: "Software Developer", current_role: "Software Developer",
+    years_experience: index + 1, education_present: true,
+  };
+  const priority = combinePriorities(computePriority(github, true), computeLinkedInPriority(linkedin));
+  return [{
+    candidate_id: candidate.id, enriched_at: date(index + 1), github, linkedin,
+    suggested: {
+      city: candidate.city ? null : { value: "Pune", source: "github", verified: false },
+      college: candidate.college ? null : { value: "Example Technical College", source: "linkedin", verified: false },
+    },
+    priority_score: priority.score, priority_reasons: priority.reasons,
+  }];
+});
