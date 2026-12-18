@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { judgeOutputSchema, type Call, type Judge, type PostCall } from "./contract";
 import { HttpError } from "./http";
+import { reserveJudgeAttempt } from "./judge-limits";
 import type { Repository } from "./repository";
 
 const rubric = `Evaluate an SDE phone screen using only technical answers and reasoning present in the transcript.
@@ -40,10 +41,14 @@ export function judgeAgreement(
   return score !== null || recommendation !== null ? "agrees" : "no_comparison";
 }
 
-async function requestJudgment(transcript: string) {
+function judgeConfig() {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   const model = process.env.OPENAI_JUDGE_MODEL?.trim();
   if (!apiKey || !model) throw new HttpError(503, "judge_unconfigured", "OpenAI judge is not configured.");
+  return { apiKey, model };
+}
+
+async function requestJudgment(transcript: string, { apiKey, model }: ReturnType<typeof judgeConfig>) {
 
   // JSON encoding escapes line breaks and the replacements prevent literal tag delimiters inside the data.
   const data = JSON.stringify(transcript).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
@@ -94,8 +99,11 @@ export async function runJudge(repo: Repository, call: Call): Promise<Judge> {
   const attemptedAt = new Date().toISOString();
   let result: Awaited<ReturnType<typeof requestJudgment>>;
   try {
-    result = await requestJudgment(call.transcript);
+    const config = judgeConfig();
+    await reserveJudgeAttempt(call);
+    result = await requestJudgment(call.transcript, config);
   } catch (error) {
+    if (error instanceof HttpError && error.status === 429) throw error;
     const message = error instanceof HttpError ? error.message : "Judge failed.";
     await repo.saveJudge(call, { attemptedAt, judge: null, error: message });
     throw error;
