@@ -1,4 +1,5 @@
 import "server-only";
+import type { EnrichmentReservation } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
@@ -18,6 +19,8 @@ export interface Repository {
   createOutboundCall(candidateId: string, mode: CallRequest["mode"]): Promise<Call>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
+  reserveEnrichment(id: string, cap: number): Promise<EnrichmentReservation>;
+  finishEnrichment(id: string, leaseId: string, result: Enrichment | null): Promise<void>;
   ingestEndedCall(input: EndedCall, match: WebhookMatch): Promise<{ id: string; firstDelivery: boolean }>;
 }
 
@@ -42,6 +45,8 @@ export class MemoryRepository implements Repository {
   protected candidates: CandidateRecord[];
   protected calls: Call[];
   private judgeAttempts = new Map<string, string>();
+  private enrichmentLeases = new Map<string, { leaseId: string; expiresAt: number }>();
+  private enrichmentBudget = { day: "", count: 0 };
   private rawWebhooks = new Map<string, EndedCall["raw_webhook"]>();
   protected enrichments = new Map<string, Enrichment>();
 
@@ -146,6 +151,26 @@ export class MemoryRepository implements Repository {
 
   async getEnrichment(id: string): Promise<Enrichment | null> {
     return this.enrichments.get(id) ?? null;
+  }
+
+  async reserveEnrichment(id: string, cap: number): Promise<EnrichmentReservation> {
+    const now = Date.now();
+    const enrichment = this.enrichments.get(id);
+    if (enrichment && Date.parse(enrichment.enriched_at) > now - 86400000) return { status: "cached", enrichment };
+    if ((this.enrichmentLeases.get(id)?.expiresAt ?? 0) > now) return { status: "in_progress" };
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (this.enrichmentBudget.day !== day) this.enrichmentBudget = { day, count: 0 };
+    if (this.enrichmentBudget.count >= cap) return { status: "cap_reached" };
+    this.enrichmentBudget.count += 1;
+    const leaseId = randomUUID();
+    this.enrichmentLeases.set(id, { leaseId, expiresAt: now + 60000 });
+    return { status: "reserved", leaseId };
+  }
+
+  async finishEnrichment(id: string, leaseId: string, result: Enrichment | null) {
+    if (this.enrichmentLeases.get(id)?.leaseId !== leaseId) return;
+    if (result) this.enrichments.set(id, result);
+    this.enrichmentLeases.delete(id);
   }
 
   private async view(candidate: CandidateRecord) {

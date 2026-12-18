@@ -3,8 +3,9 @@ import { z } from "zod";
 import { ingestionSchema, type EndedCall, type WebhookMatch } from "./call-ended";
 import {
   callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
-  type CallRequest, type CreateCandidateRequest,
+  type CallRequest, type CreateCandidateRequest, type Enrichment,
 } from "./contract";
+import { enrichmentReservationSchema } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { Call } from "./contract";
 import type { Repository } from "./repository";
@@ -105,6 +106,14 @@ export class SupabaseRepository implements Repository {
     return ingestionSchema.parse(await this.rpc("ingest_ended_call", {
       payload: input, target_id: match.callId, metadata_candidate_id: match.candidateId,
     }));
+  }
+
+  async reserveEnrichment(id: string, cap: number) {
+    return enrichmentReservationSchema.parse(await this.rpc("reserve_enrichment", { target_id: id, daily_cap: cap }));
+  }
+
+  async finishEnrichment(id: string, leaseId: string, result: Enrichment | null) {
+    await this.rpc("finish_enrichment", { target_id: id, reservation_id: leaseId, result });
   }
 
   private rpc(name: string, args: Record<string, unknown>) {
