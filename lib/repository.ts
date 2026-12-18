@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { Call, Candidate, CandidateRecord, CreateCandidateRequest, Enrichment } from "./contract";
+import type { Call, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment } from "./contract";
 import { demoCalls, demoCandidates } from "./seed";
 import { featureFlags } from "./env";
 import { SupabaseRepository } from "./supabase-repository";
@@ -11,6 +11,8 @@ export interface Repository {
   createCandidate(input: CreateCandidateRequest): Promise<Candidate>;
   candidateCalls(id: string): Promise<Call[]>;
   getCall(id: string): Promise<Call | null>;
+  createOutboundCall(candidateId: string, mode: CallRequest["mode"]): Promise<Call>;
+  settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
 }
 
@@ -68,6 +70,26 @@ export class MemoryRepository implements Repository {
 
   async getCall(id: string) {
     return this.calls.find((call) => call.id === id) ?? null;
+  }
+
+  async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
+    const call: Call = {
+      id: randomUUID(), candidate_id: candidateId, mode, status: "pending", callkaro_call_sid: null,
+      created_at: new Date().toISOString(), ended_at: null, transcript: null, recordingUrl: null,
+      call_duration: null, hangup_reason: null, post_call: null, raw_post_call: null, judge: null, judge_error: null,
+    };
+    this.calls.push(call);
+    return call;
+  }
+
+  async settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed") {
+    const call = this.calls.find((item) => item.id === id);
+    if (!call) throw new Error("Outbound call row is missing");
+    if (call.status !== "ended") {
+      call.callkaro_call_sid = sid;
+      call.status = status;
+    }
+    return call.status;
   }
 
   async getEnrichment(id: string): Promise<Enrichment | null> {

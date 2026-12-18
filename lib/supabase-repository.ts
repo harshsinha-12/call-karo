@@ -1,8 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import {
-  callSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
-  type CreateCandidateRequest,
+  callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
+  type CallRequest, type CreateCandidateRequest,
 } from "./contract";
 import type { Repository } from "./repository";
 
@@ -70,6 +70,24 @@ export class SupabaseRepository implements Repository {
   async getCall(id: string) {
     const [call] = await this.rows("calls", callSchema, { id: `eq.${id}` });
     return call ?? null;
+  }
+
+  async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
+    const payload = await this.request("calls", {}, {
+      method: "POST", headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ candidate_id: candidateId, mode, status: "pending" }),
+    });
+    return z.tuple([callSchema]).parse(payload)[0];
+  }
+
+  async settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed") {
+    return callStatusSchema.parse(await this.rpc("settle_outbound_call", {
+      target_id: id, provider_sid: sid, new_status: status,
+    }));
+  }
+
+  private rpc(name: string, args: Record<string, unknown>) {
+    return this.request(`rpc/${name}`, {}, { method: "POST", body: JSON.stringify(args) });
   }
 
   async getEnrichment(id: string) {
