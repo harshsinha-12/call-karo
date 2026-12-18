@@ -56,7 +56,8 @@ npm run build
 | `CALLKARO_WEBHOOK_SECRET` | Empty | Shared secret for the `X-CallKaro-Webhook-Secret` header. |
 | `TEST_PHONE_NUMBER` | Empty | E.164 number controlled by the team for test calls. Example reserved placeholder `+12025550199`. |
 | `ALLOW_LIVE_CALLS` | `false` | `true` enables confirmed live calls in persistent mode. |
-| `JUDGE_ENABLED` | `false` | `true` enables background judging and manual reruns in persistent mode. |
+| `JUDGE_ENABLED` | `false` | `true` enables background judging and authenticated manual reruns in persistent mode. |
+| `ALLOW_DEMO_JUDGE` | `false` | `true` also permits judging in demo mode when `JUDGE_ENABLED` is true and `DASHBOARD_PASSWORD` is set. |
 | `OPENAI_API_KEY` | Empty | Server-side key for the OpenAI Responses API. |
 | `OPENAI_JUDGE_MODEL` | Empty | OpenAI model ID with strict structured output support. |
 | `ENRICHMENT_ENABLED` | `false` | `true` enables GitHub enrichment in persistent mode. |
@@ -72,7 +73,7 @@ npm run build
 
 In persistent mode, test calls only dial the configured test phone. If it matches the applicant phone, the request is rejected. Live calls require both `ALLOW_LIVE_CALLS=true` and `{"mode":"live","confirm":true}`. The call endpoint allows 2 attempts per candidate and 12 total in each fixed minute. A call stays pending if the provider result is ambiguous. Check CallKaro history before retrying an ambiguous request. If CallKaro accepts the dial and the database link fails, the API returns HTTP 202 with the existing call ID and `status: "pending"`. Poll that call ID while the webhook reconciles it. Test calls remain visible in call history and are excluded from screening status filters and rankings. `GET /api/candidates?includeTest=true` exposes `latestTestCall` for a labeled Test view. When a candidate has no live call, `latestCall` can show the test call with `mode: "test"`. An existing live call always takes precedence. Use `latestLiveCall` for screening status, stats, scores, and verdicts. Test summaries are included by default in demo mode or when live calls are disabled. Use `includeTest=false` to hide them on the list. The candidate detail API always includes all calls with their mode. Unclassified webhook records stay in history with `mode: null`.
 
-The webhook uses `callSid` to keep one finalized call per provider call. It checks a stored provider SID first, then app call ID or candidate ID in metadata. Unmatched calls are retained without a candidate. It stores the raw envelope alongside the normalized fields. Once stored, webhook delivery returns 200. The background judge can be rerun from `POST /api/calls/[id]/judge`. A difference of two technical points or any recommendation mismatch flags the call for HR review. Judge failures are recorded on the call. Review should use the interview evidence and the transcript.
+The webhook uses `callSid` to keep one finalized call per provider call. It checks a stored provider SID first, then app call ID or candidate ID in metadata. Unmatched calls are retained without a candidate. It stores the raw envelope alongside the normalized fields. Once stored, webhook delivery returns 200. The background judge can be rerun from `POST /api/calls/[id]/judge` using the dashboard passcode, including in an explicitly enabled demo. A difference of two technical points or any recommendation mismatch flags the call for HR review. Judge failures are recorded on the call. Review should use the interview evidence and the transcript.
 
 See [CallKaro outbound call](https://docs.callkaro.ai/api-reference/outbound-call.md), [call-ended event](https://docs.callkaro.ai/webhook/call-ended.md), and [webhook delivery](https://docs.callkaro.ai/webhook/introduction.md).
 

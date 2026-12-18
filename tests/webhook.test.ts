@@ -18,6 +18,7 @@ describe("call ended webhook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("JUDGE_ENABLED", "false");
+    vi.stubEnv("ALLOW_DEMO_JUDGE", "false");
   });
   afterEach(() => vi.unstubAllEnvs());
 

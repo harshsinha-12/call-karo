@@ -8,6 +8,7 @@ import fixture from "./fixtures/call-ended.json";
 
 vi.mock("@/lib/repository", { spy: true });
 const openai = vi.fn<typeof fetch>();
+const auth = { Authorization: `Basic ${Buffer.from("hr:fixture-passcode").toString("base64")}` };
 const output = {
   technical_score: 2, communication_score: 3, recommendation: "maybe",
   evidence: [{ question: "Detect a cycle", quote: "This quote is absent.", assessment: "Incomplete reasoning" }],
@@ -21,6 +22,8 @@ describe("transcript judge", () => {
     vi.stubEnv("OPENAI_API_KEY", "fixture-key");
     vi.stubEnv("OPENAI_JUDGE_MODEL", "fixture-model");
     vi.stubEnv("JUDGE_ENABLED", "true");
+    vi.stubEnv("ALLOW_DEMO_JUDGE", "false");
+    vi.stubEnv("DASHBOARD_PASSWORD", "fixture-passcode");
     vi.stubEnv("DEMO_MODE", "false");
     vi.stubEnv("SUPABASE_URL", "https://example.invalid");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-key");
@@ -50,7 +53,7 @@ describe("transcript judge", () => {
       status: "completed",
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }],
     }));
-    const request = new Request(`http://localhost/api/calls/${id}/judge`, { method: "POST" });
+    const request = new Request(`http://localhost/api/calls/${id}/judge`, { method: "POST", headers: auth });
     const context = { params: Promise.resolve({ id }) };
     const response = await POST(request, context);
     expect(response.status).toBe(200);
@@ -82,6 +85,32 @@ describe("transcript judge", () => {
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: { code: "judge_disabled" } });
     expect(openai).not.toHaveBeenCalled();
+  });
+
+  it("requires dashboard authentication for an explicitly enabled demo judge", async () => {
+    vi.stubEnv("DEMO_MODE", "true");
+    vi.stubEnv("ALLOW_DEMO_JUDGE", "true");
+    const repo = new MemoryRepository();
+    vi.mocked(repository).mockReturnValue(repo);
+    const { call, match } = parseCallEnded(webhookEnvelopeSchema.parse(fixture));
+    const { id } = await repo.ingestEndedCall(call, match);
+    const url = `http://localhost/api/calls/${id}/judge`;
+    const context = { params: Promise.resolve({ id }) };
+
+    const denied = await POST(new Request(url, { method: "POST" }), context);
+    expect(denied.status).toBe(401);
+    expect(denied.headers.has("WWW-Authenticate")).toBe(true);
+    expect(openai).not.toHaveBeenCalled();
+
+    const crossOrigin = new Request(url, { method: "POST", headers: { ...auth, Origin: "https://other.example.invalid" } });
+    expect((await POST(crossOrigin, context)).status).toBe(403);
+    expect(openai).not.toHaveBeenCalled();
+
+    openai.mockResolvedValueOnce(Response.json({
+      status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }],
+    }));
+    expect((await POST(new Request(url, { method: "POST", headers: auth }), context)).status).toBe(200);
+    expect(openai).toHaveBeenCalledTimes(1);
   });
 
   it("disables reruns when the feature flag is off", async () => {
