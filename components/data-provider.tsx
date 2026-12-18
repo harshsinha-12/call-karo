@@ -37,6 +37,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  // Calls can finish while the user is elsewhere, so keep summaries fresh.
+  const inFlight = candidates?.some((c) => [c.latestCall, c.latestLiveCall, c.latestTestCall].some((l) => l && (l.status === "pending" || l.status === "queued"))) ?? false;
+  useEffect(() => {
+    if (!inFlight) return;
+    const t = setInterval(() => void refresh(), 5000);
+    return () => clearInterval(t);
+  }, [inFlight, refresh]);
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
+  }, [refresh]);
+
   const value = useMemo(() => ({ settings, candidates, error, refresh }), [settings, candidates, error, refresh]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

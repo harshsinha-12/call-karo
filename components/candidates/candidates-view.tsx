@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import { useData } from "@/components/data-provider";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,9 @@ export function CandidatesView() {
   const [topOpen, setTopOpen] = useState(false);
   const [editFor, setEditFor] = useState<Candidate | null>(null);
   const [callFor, setCallFor] = useState<Candidate | null>(null);
+
+  // Returning to the list always revalidates, so finished calls never show as Calling.
+  useEffect(() => { void refresh(); }, [refresh]);
 
   const judge = settings?.flags.judge ?? false;
   const enrichment = !!settings && (settings.flags.enrichment || settings.flags.demo);

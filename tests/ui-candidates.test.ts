@@ -93,3 +93,12 @@ describe("safeNext", () => {
     }
   });
 });
+
+describe("unclassified calls", () => {
+  it("never counts a mode null call as live", () => {
+    const unclassified = { id: "c-null", mode: null, status: "ended" as const, created_at: "2026-01-02T00:00:00.000Z", outcome: "completed" as const,
+      technical_score: 5, judge_score: null, recommendation: "shortlist" as const, needs_review: false };
+    const c = { ...base, latestCall: unclassified as unknown as Candidate["latestCall"] };
+    expect(liveCall(c)).toBeNull();
+  });
+});

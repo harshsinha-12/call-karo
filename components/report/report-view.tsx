@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { Call, CandidateDetail } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
@@ -32,10 +33,18 @@ export function ReportView({ id }: { id: string }) {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load]);
 
-  const { call, testCalls } = useMemo(() => {
+  const callParam = useSearchParams().get("call");
+  const { call, latestLive, testCalls, otherCalls } = useMemo(() => {
     const sorted = detail ? [...detail.calls].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) : [];
-    return { call: sorted.find((c) => c.mode !== "test") ?? null, testCalls: sorted.filter((c) => c.mode === "test") };
-  }, [detail]);
+    const live = sorted.filter((c) => c.mode === "live");
+    return {
+      // Only calls explicitly marked live can drive the screening report. mode null is shown apart, as unclassified.
+      call: live.find((c) => c.id === callParam) ?? live[0] ?? null,
+      latestLive: live[0] ?? null,
+      testCalls: sorted.filter((c) => c.mode === "test"),
+      otherCalls: sorted.filter((c) => c.mode !== "live" && c.mode !== "test"),
+    };
+  }, [detail, callParam]);
 
   // Keep refreshing while the latest call is still in flight.
   const inFlight = detail?.calls.some((c) => c.status === "pending" || c.status === "queued") ?? false;
@@ -45,6 +54,12 @@ export function ReportView({ id }: { id: string }) {
     const t = setInterval(() => void load(), 4000);
     return () => clearInterval(t);
   }, [inFlight, load]);
+  // When a call finishes here, revalidate the shared candidate summaries too.
+  const wasInFlight = useRef(false);
+  useEffect(() => {
+    if (wasInFlight.current && !inFlight) void refresh();
+    wasInFlight.current = inFlight;
+  }, [inFlight, refresh]);
 
   if (error) {
     return (
@@ -110,17 +125,27 @@ export function ReportView({ id }: { id: string }) {
           {flags?.judge && call && (
             <Button onClick={rerun} loading={judging} disabled={call.status !== "ended"}>Re-run judge</Button>
           )}
-          <Button variant="primary" onClick={() => setCallOpen(true)}>{call || testCalls.length ? "Call again" : "Call"}</Button>
+          <Button variant="primary" onClick={() => setCallOpen(true)}>{call || testCalls.length || otherCalls.length ? "Call again" : "Call"}</Button>
         </div>
       </div>
 
       {!call ? (
-        <Card className="mt-6 flex flex-col items-center px-6 py-16 text-center">
-          <div className="t-heading">No live calls yet</div>
-          <p className="t-body mb-4 mt-1 text-ink-3">{testCalls.length ? "Test calls are listed below and never count as results." : "Place a call to get a screening report."}</p>
-          <Button variant="primary" onClick={() => setCallOpen(true)}>Call</Button>
-        </Card>
+        <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Card className="flex flex-col items-center justify-center px-6 py-16 text-center">
+            <div className="t-heading">No live calls yet</div>
+            <p className="t-body mb-4 mt-1 text-ink-3">{testCalls.length ? "Test calls are listed below and never count as results." : "Place a call to get a screening report."}</p>
+            <Button variant="primary" onClick={() => setCallOpen(true)}>Call</Button>
+          </Card>
+          {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} />}
+        </div>
       ) : (
+        <>
+        {latestLive && call.id !== latestLive.id && (
+          <div role="status" className="t-small mt-6 flex items-center justify-between gap-3 rounded-lg bg-sunken px-4 py-2.5 text-ink-2">
+            <span>You are viewing an earlier live call from {when(call.created_at)} IST.</span>
+            <Link href={`/dashboard/candidates/${id}`} className="t-small-m text-ink hover:underline">Show latest</Link>
+          </div>
+        )}
         <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-5">
             <Card className="p-6">
@@ -212,9 +237,9 @@ export function ReportView({ id }: { id: string }) {
             <Card className="p-6">
               <CardLabel>Confirmed on the call</CardLabel>
               <dl className="mt-3">
-                <Row k="College" v={pc?.college ?? detail.college} />
-                <Row k="Graduation" v={pc?.graduation_year ?? detail.graduation_year} />
-                <Row k="City" v={pc?.city ?? detail.city} />
+                <Row k="College" v={pc?.college ?? null} />
+                <Row k="Graduation" v={pc?.graduation_year ?? null} />
+                <Row k="City" v={pc?.city ?? null} />
                 <Row k="Notice period" v={pc?.notice_period ?? (pc?.notice_period_days != null ? `${pc.notice_period_days} days` : null)} />
                 <Row k="Project ownership" v={pc?.project_ownership ? OWNERSHIP[pc.project_ownership] : null} />
                 <Row k="Red flags" v={pc ? (pc.red_flags?.length ? pc.red_flags.join(", ") : "None") : null} />
@@ -222,58 +247,20 @@ export function ReportView({ id }: { id: string }) {
                 {pc?.details_corrected && <Row k="Corrections" v={pc.details_corrected} />}
               </dl>
               <p className="t-small mt-3 text-ink-3">{when(call.created_at)} IST</p>
+              <div className="mt-4 border-t border-line pt-3">
+                <div className="t-label mb-1.5 text-ink-3">On file, not confirmed</div>
+                <p className="t-small text-ink-2">{sub(detail) || "Nothing on file"}</p>
+              </div>
             </Card>
 
-            {showPriority && (
-              <Card className="p-6">
-                <div className="flex items-center justify-between">
-                  <CardLabel>Call priority</CardLabel>
-                  <Chip>Unverified</Chip>
-                </div>
-                {priority ? (
-                  <>
-                    <div className="mt-4 flex items-baseline gap-2">
-                      <span className="t-display-l">{priority.score}</span>
-                      <span className="t-mono text-ink-3">/ 100</span>
-                    </div>
-                    <ul className="mt-4 space-y-2.5">
-                      {priority.reasons.slice(0, 4).map((r) => (
-                        <li key={r} className="t-small flex items-center gap-2.5 text-ink-2"><span className="size-1.5 shrink-0 rounded-full bg-good" />{r}</li>
-                      ))}
-                    </ul>
-                    {priority.reasons.length > 4 && (
-                      <details className="group mt-2.5">
-                        <summary className="t-small-m cursor-pointer list-none text-ink-3 hover:text-ink [&::-webkit-details-marker]:hidden">
-                          <span className="group-open:hidden">Show {priority.reasons.length - 4} more</span><span className="hidden group-open:inline">Show less</span>
-                        </summary>
-                        <ul className="mt-2.5 space-y-2.5">
-                          {priority.reasons.slice(4).map((r) => (
-                            <li key={r} className="t-small flex items-center gap-2.5 text-ink-2"><span className="size-1.5 shrink-0 rounded-full bg-good" />{r}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                    {detail.enrichment && !priority.reasons.length && <Signals e={detail.enrichment} />}
-                    <p className="t-small mt-3 text-ink-3">Public profile data. Unverified.</p>
-                    {detail.enrichment && (detail.enrichment.suggested.college || detail.enrichment.suggested.city) && (
-                      <p className="t-small mt-4 border-t border-line pt-3 text-ink-3">
-                        Suggested from profile: {[detail.enrichment.suggested.college?.value, detail.enrichment.suggested.city?.value].filter(Boolean).join(", ")}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <div className="mt-3">
-                    <p className="t-small text-ink-3">{detail.github_url ? "Not checked yet." : "Add a GitHub profile to score priority."}</p>
-                    {detail.github_url && <Button className="mt-3" loading={enriching} onClick={enrich}>Check profile</Button>}
-                  </div>
-                )}
-              </Card>
-            )}
+            {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} />}
           </div>
         </div>
+        </>
       )}
 
       {testCalls.length > 0 && <TestCalls calls={testCalls} />}
+      {otherCalls.length > 0 && <OtherCalls calls={otherCalls} />}
 
       <CallDialog open={callOpen} candidate={detail} onClose={() => setCallOpen(false)} onPlaced={() => { void load(); void refresh(); }} />
     </div>
@@ -361,6 +348,79 @@ function Transcript({ text }: { text: string }) {
       </button>
       {open && <pre className="t-small mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap font-sans text-ink-2">{text}</pre>}
     </Card>
+  );
+}
+
+function PriorityCard({ detail, priority, enriching, onEnrich }: {
+  detail: CandidateDetail; priority: CandidateDetail["priority"]; enriching: boolean; onEnrich: () => void;
+}) {
+  const hasProfile = !!(detail.github_url || detail.linkedin_url);
+  return (
+    <Card className="p-6">
+      <div className="flex items-center justify-between">
+        <CardLabel>Call priority</CardLabel>
+        <Chip>Unverified</Chip>
+      </div>
+      {priority ? (
+        <>
+          <div className="mt-4 flex items-baseline gap-2">
+            <span className="t-display-l">{priority.score}</span>
+            <span className="t-mono text-ink-3">/ 100</span>
+          </div>
+          <ul className="mt-4 space-y-2.5">
+            {priority.reasons.slice(0, 4).map((r) => (
+              <li key={r} className="t-small flex items-center gap-2.5 text-ink-2"><span className="size-1.5 shrink-0 rounded-full bg-good" />{r}</li>
+            ))}
+          </ul>
+          {priority.reasons.length > 4 && (
+            <details className="group mt-2.5">
+              <summary className="t-small-m cursor-pointer list-none text-ink-3 hover:text-ink [&::-webkit-details-marker]:hidden">
+                <span className="group-open:hidden">Show {priority.reasons.length - 4} more</span><span className="hidden group-open:inline">Show less</span>
+              </summary>
+              <ul className="mt-2.5 space-y-2.5">
+                {priority.reasons.slice(4).map((r) => (
+                  <li key={r} className="t-small flex items-center gap-2.5 text-ink-2"><span className="size-1.5 shrink-0 rounded-full bg-good" />{r}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {detail.enrichment && !priority.reasons.length && <Signals e={detail.enrichment} />}
+          <p className="t-small mt-3 text-ink-3">Public profile data. Unverified.</p>
+          {detail.enrichment && (detail.enrichment.suggested.college || detail.enrichment.suggested.city) && (
+            <p className="t-small mt-4 border-t border-line pt-3 text-ink-3">
+              Suggested from profile: {[detail.enrichment.suggested.college?.value, detail.enrichment.suggested.city?.value].filter(Boolean).join(", ")}
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="mt-3">
+          <p className="t-small text-ink-3">{hasProfile ? "Not checked yet." : "Add a GitHub or LinkedIn profile to score priority."}</p>
+          {hasProfile && <Button className="mt-3" loading={enriching} onClick={onEnrich}>Check profile</Button>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function OtherCalls({ calls }: { calls: Call[] }) {
+  return (
+    <section aria-label="Unclassified calls" className="mt-10">
+      <div className="flex items-center gap-3">
+        <h2 className="t-heading">Unclassified calls</h2>
+        <Chip>Unclassified</Chip>
+        <span className="t-small text-ink-3">Not matched to a call placed here. Kept out of live results.</span>
+      </div>
+      <ul className="mt-4 divide-y divide-line rounded-xl border border-line bg-surface">
+        {calls.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+            <span className="t-body-m">{when(c.created_at)} IST</span>
+            <span className="t-small text-ink-3">{c.call_duration != null ? duration(c.call_duration) : "No duration"}</span>
+            <span className="t-small flex-1 text-ink-2">{c.post_call?.hr_summary ?? "No summary."}</span>
+            {c.recordingUrl && <AudioPlayer src={c.recordingUrl} seed={c.id} fallbackDuration={c.call_duration} />}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

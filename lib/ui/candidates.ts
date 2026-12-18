@@ -7,7 +7,7 @@ export type Sort = "priority" | "score" | "recent";
 /** latestCall can fall back to a test call, so live and test are always derived explicitly. */
 export function liveCall(c: Candidate): LatestCall | null {
   if (c.latestLiveCall !== undefined) return c.latestLiveCall;
-  return c.latestCall && c.latestCall.mode !== "test" ? c.latestCall : null;
+  return c.latestCall && (c.latestCall.mode === undefined || c.latestCall.mode === "live") ? c.latestCall : null;
 }
 export function testCall(c: Candidate): LatestCall | null {
   if (c.latestTestCall !== undefined) return c.latestTestCall;

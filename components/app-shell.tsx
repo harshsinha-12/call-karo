@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Phone, SlidersHorizontal, Users } from "lucide-react";
 import { SocialLinks } from "./social-links";
 import { LogOut } from "lucide-react";
+import { useToast } from "./ui/toast";
 import { api } from "@/lib/ui/api";
 import { liveCall } from "@/lib/ui/candidates";
 import { useData } from "./data-provider";
@@ -20,12 +21,19 @@ const nav = [
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { candidates } = useData();
+  const toast = useToast();
   const counts: Record<string, number | undefined> = {
     "/dashboard": candidates?.length,
     "/dashboard/calls": candidates?.filter((c) => liveCall(c)).length,
   };
   async function signOut() {
-    try { await api.logout(); } catch { /* still leave */ }
+    try {
+      await api.logout();
+    } catch {
+      // The cookie may still be valid, so stay here and let the user retry.
+      toast("error", "Could not sign out. Try again.");
+      return;
+    }
     window.location.assign(new URL("/", window.location.origin));
   }
   const active = (href: string) => (href === "/dashboard" ? path === "/dashboard" || path.startsWith("/dashboard/candidates") : path.startsWith(href));
