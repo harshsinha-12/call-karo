@@ -106,7 +106,7 @@ describe("outbound call safeguards", () => {
 
     const conflict = await submit("live", true, "edited-applicant");
     expect(conflict.status).toBe(409);
-    expect(await conflict.json()).toMatchObject({ error: { code: "candidate_phone_changed" } });
+    expect(await conflict.json()).toMatchObject({ error: { code: "phone_changed" } });
     expect(await repo.candidateCalls(candidate.id)).toEqual(earlierCalls);
     expect(outbound).not.toHaveBeenCalled();
 
