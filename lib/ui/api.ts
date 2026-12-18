@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  callResponseSchema, callSchema, candidateDetailSchema, candidateSchema, errorSchema,
+  callResponseSchema, callSchema, candidateDetailSchema, candidateSchema, enrichmentSchema, errorSchema,
   judgeSchema, settingsSchema,
   type CallRequest, type CreateCandidateRequest,
 } from "@/lib/contract";
@@ -36,5 +36,6 @@ export const api = {
   placeCall: (id: string, body: CallRequest) =>
     request(`/api/candidates/${id}/call`, callResponseSchema, { method: "POST", body: JSON.stringify(body) }),
   call: (id: string) => request(`/api/calls/${id}`, callSchema),
+  enrich: (id: string) => request(`/api/candidates/${id}/enrich`, enrichmentSchema, { method: "POST" }),
   judge: (id: string) => request(`/api/calls/${id}/judge`, judgeSchema, { method: "POST" }),
 };

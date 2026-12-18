@@ -4,7 +4,6 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Phone, SlidersHorizontal, Users } from "lucide-react";
 import { useData } from "./data-provider";
-import { ModeBanner } from "./mode-banner";
 import { Avatar } from "./ui/avatar";
 import { cn } from "./ui/cn";
 
@@ -63,7 +62,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-6 sm:px-8 lg:px-12 lg:pt-8">
-        <ModeBanner />
         {children}
       </main>
     </div>

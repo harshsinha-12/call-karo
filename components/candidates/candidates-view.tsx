@@ -7,6 +7,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/components/ui/cn";
 import { applyFilters, isInterviewed, isToCall, needsReview, type Filter, type Sort } from "@/lib/ui/candidates";
+import { ModeBanner } from "@/components/mode-banner";
 import { CandidateTable } from "./candidate-table";
 
 export function CandidatesView() {
@@ -35,6 +36,7 @@ export function CandidatesView() {
 
   return (
     <div>
+      <ModeBanner />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="t-display-m">Candidates</h1>
