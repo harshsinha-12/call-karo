@@ -9,7 +9,8 @@ export function GET(_request: Request, context: { params: Promise<{ id: string }
     const repo = repository();
     const candidate = await repo.getCandidate(id);
     if (!candidate) throw new HttpError(404, "not_found", "Candidate not found.");
-    const showEnrichment = featureFlags().enrichment;
+    const flags = featureFlags();
+    const showEnrichment = flags.enrichment || flags.demo;
     const [calls, enrichment] = await Promise.all([
       repo.candidateCalls(id), showEnrichment ? repo.getEnrichment(id) : null,
     ]);

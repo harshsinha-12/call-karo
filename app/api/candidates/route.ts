@@ -16,7 +16,7 @@ export function GET(request: Request) {
     const flags = featureFlags();
     const showTests = includeTest ?? !flags.liveCalls;
     return json(candidates
-      .map((candidate) => flags.enrichment ? candidate : { ...candidate, priority: null })
+      .map((candidate) => flags.enrichment || flags.demo ? candidate : { ...candidate, priority: null })
       .filter(({ latestCall }) => !status || latestCall?.outcome === status || latestCall?.status === status
         || (!latestCall && status === "uncalled"))
       .sort((a, b) => rank(b, sort) - rank(a, sort)

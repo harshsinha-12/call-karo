@@ -47,15 +47,20 @@ export const postCallSchema = z.object({
 });
 export type PostCall = z.infer<typeof postCallSchema>;
 
+export const questionEvidenceSchema = z.object({
+  question: z.string(),
+  quote: z.string().max(240).nullable(),
+  assessment: z.string(),
+  agent_score: scoreSchema.nullable().optional(),
+  judge_score: scoreSchema.nullable().optional(),
+});
+export type QuestionEvidence = z.infer<typeof questionEvidenceSchema>;
+
 export const judgeOutputSchema = z.object({
   technical_score: scoreSchema,
   communication_score: scoreSchema,
   recommendation: recommendationSchema,
-  evidence: z.array(z.object({
-    question: z.string(),
-    quote: z.string().max(240).nullable(),
-    assessment: z.string(),
-  })).max(10),
+  evidence: z.array(questionEvidenceSchema).max(10),
   confidence: z.number().min(0).max(1),
 });
 export const judgeSchema = judgeOutputSchema.extend({

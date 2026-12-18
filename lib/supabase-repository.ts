@@ -88,6 +88,12 @@ export class SupabaseRepository implements Repository {
     return call ?? null;
   }
 
+  async reserveJudgeAttempt(key: string, cap: number) {
+    return databaseResult(z.enum(["reserved", "cooldown", "cap_reached"]), await this.rpc("reserve_judge_attempt", {
+      target_key: key, daily_cap: cap,
+    }));
+  }
+
   async saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate) {
     await this.rpc("save_call_judge", {
       target_id: call.id, provider_sid: call.callkaro_call_sid, attempted_at: update.attemptedAt,

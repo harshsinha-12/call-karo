@@ -18,7 +18,6 @@ describe("call ended webhook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("JUDGE_ENABLED", "false");
-    vi.stubEnv("ALLOW_DEMO_JUDGE", "false");
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -47,7 +46,7 @@ describe("call ended webhook", () => {
   });
 
   it.each([
-    { demo: "false", jobs: 1 }, { demo: "true", jobs: 0 },
+    { demo: "false", jobs: 1 }, { demo: "true", jobs: 1 },
   ])("schedules $jobs judge jobs in demo=$demo for repeated delivery", async ({ demo, jobs }) => {
     const repo = new MemoryRepository();
     vi.mocked(repository).mockReturnValue(repo);

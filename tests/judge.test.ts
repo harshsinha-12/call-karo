@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/calls/[id]/judge/route";
 import { parseCallEnded, webhookEnvelopeSchema } from "@/lib/call-ended";
-import { judgeAgreement } from "@/lib/judge";
+import { judgeAgreement, judgeWebhookCall } from "@/lib/judge";
 import { mapPostCall } from "@/lib/post-call";
 import { MemoryRepository, repository } from "@/lib/repository";
 import fixture from "./fixtures/call-ended.json";
@@ -11,26 +11,31 @@ const openai = vi.fn<typeof fetch>();
 const auth = { Authorization: `Basic ${Buffer.from("hr:fixture-passcode").toString("base64")}` };
 const output = {
   technical_score: 2, communication_score: 3, recommendation: "maybe",
-  evidence: [{ question: "Detect a cycle", quote: "This quote is absent.", assessment: "Incomplete reasoning" }],
+  evidence: [{ question: "Detect a cycle", quote: "This quote is absent.", assessment: "Incomplete reasoning", judge_score: 2 }],
   confidence: 0.8,
 };
 
 describe("transcript judge", () => {
+  let testTime = Date.UTC(2026, 11, 18);
   beforeEach(() => {
     openai.mockReset();
     vi.stubGlobal("fetch", openai);
     vi.stubEnv("OPENAI_API_KEY", "fixture-key");
     vi.stubEnv("OPENAI_JUDGE_MODEL", "fixture-model");
     vi.stubEnv("JUDGE_ENABLED", "true");
-    vi.stubEnv("ALLOW_DEMO_JUDGE", "false");
     vi.stubEnv("DASHBOARD_PASSWORD", "fixture-passcode");
-    vi.stubEnv("DEMO_MODE", "false");
-    vi.stubEnv("SUPABASE_URL", "https://example.invalid");
-    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-key");
+    vi.stubEnv("DEMO_MODE", "true");
+    vi.stubEnv("SUPABASE_URL", undefined);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    vi.stubEnv("VERCEL", undefined);
+    vi.stubEnv("JUDGE_DAILY_CAP", "30");
+    testTime += 86400000;
+    vi.setSystemTime(testTime);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("flags a difference of two points or a recommendation mismatch independently", () => {
@@ -58,7 +63,7 @@ describe("transcript judge", () => {
     const response = await POST(request, context);
     expect(response.status).toBe(200);
     const result = await response.json();
-    expect(result).toMatchObject({ technical_score: 2, agreement: "needs_review", evidence: [{ quote: null }] });
+    expect(result).toMatchObject({ technical_score: 2, agreement: "needs_review", evidence: [{ quote: null, agent_score: null, judge_score: 2 }] });
 
     const [url, options] = openai.mock.calls[0];
     const body = JSON.parse(String(options?.body));
@@ -68,28 +73,53 @@ describe("transcript judge", () => {
     expect(body.text.format).toMatchObject({ type: "json_schema", strict: true });
     expect((await repo.getCall(id))?.judge).toEqual(result);
 
+    const tooSoon = await POST(request, context);
+    expect(tooSoon.status).toBe(429);
+    expect(await tooSoon.json()).toMatchObject({ error: { code: "judge_cooldown" } });
+    vi.setSystemTime(testTime + 60000);
     openai.mockResolvedValueOnce(Response.json({ error: "fixture failure" }, { status: 500 }));
     expect((await POST(request, context)).status).toBe(502);
     expect(await repo.getCall(id)).toMatchObject({ judge: result, judge_error: "OpenAI could not return a valid judgment." });
   });
 
-  it.each(["explicit", "fallback"])("disables paid reruns in %s demo mode", async (mode) => {
-    if (mode === "explicit") vi.stubEnv("DEMO_MODE", "true");
-    else vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+  it("shares the daily cap between automatic and manual judging", async () => {
+    vi.stubEnv("JUDGE_DAILY_CAP", "1");
+    const repo = new MemoryRepository();
+    vi.mocked(repository).mockReturnValue(repo);
+    const first = parseCallEnded(webhookEnvelopeSchema.parse(fixture));
+    const second = parseCallEnded(webhookEnvelopeSchema.parse({
+      ...fixture, data: { ...fixture.data, callSid: "another-fixture-call" },
+    }));
+    await repo.ingestEndedCall(first.call, first.match);
+    const { id } = await repo.ingestEndedCall(second.call, second.match);
+    openai.mockResolvedValueOnce(Response.json({
+      status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }],
+    }));
+    await judgeWebhookCall(repo, first.call.callkaro_call_sid);
+    const response = await POST(new Request(`http://localhost/api/calls/${id}/judge`, { method: "POST", headers: auth }), {
+      params: Promise.resolve({ id }),
+    });
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ error: { code: "judge_cap_reached" } });
+    expect(openai).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks hosted demo spending when it cannot enforce a shared cap", async () => {
+    vi.stubEnv("VERCEL", "1");
     const repo = new MemoryRepository();
     vi.mocked(repository).mockReturnValue(repo);
     const { call, match } = parseCallEnded(webhookEnvelopeSchema.parse(fixture));
     const { id } = await repo.ingestEndedCall(call, match);
-    const request = new Request(`http://localhost/api/calls/${id}/judge`, { method: "POST" });
-    const response = await POST(request, { params: Promise.resolve({ id }) });
-    expect(response.status).toBe(404);
-    expect(await response.json()).toMatchObject({ error: { code: "judge_disabled" } });
+    const response = await POST(new Request(`http://localhost/api/calls/${id}/judge`, { method: "POST", headers: auth }), {
+      params: Promise.resolve({ id }),
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: "judge_limit_unconfigured" } });
     expect(openai).not.toHaveBeenCalled();
   });
 
-  it("requires dashboard authentication for an explicitly enabled demo judge", async () => {
+  it("requires dashboard authentication for an demo judge", async () => {
     vi.stubEnv("DEMO_MODE", "true");
-    vi.stubEnv("ALLOW_DEMO_JUDGE", "true");
     const repo = new MemoryRepository();
     vi.mocked(repository).mockReturnValue(repo);
     const { call, match } = parseCallEnded(webhookEnvelopeSchema.parse(fixture));
