@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   callListItemSchema, callResponseSchema, callSchema, candidateDetailSchema, candidateSchema, enrichmentSchema, errorSchema,
-  judgeSchema, settingsSchema,
+  dashboardAuthResponseSchema, judgeSchema, settingsSchema,
   type CallRequest, type CreateCandidateRequest, type UpdateCandidateRequest,
 } from "@/lib/contract";
 
@@ -19,6 +19,12 @@ async function request<S extends z.ZodType>(url: string, schema: S, init?: Reque
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const parsed = errorSchema.safeParse(body);
+    const protectedCall = !url.startsWith("/api/auth/");
+    if (res.status === 401 && protectedCall && typeof window !== "undefined") {
+      // Session expired or missing: send the user to sign in instead of showing a broken page.
+      const next = window.location.pathname.startsWith("/dashboard") ? window.location.pathname + window.location.search : "/dashboard";
+      window.location.assign(new URL(`/login?next=${encodeURIComponent(next)}`, window.location.origin));
+    }
     throw new ApiError(res.status, parsed.success ? parsed.data.error.code : "unknown",
       parsed.success ? parsed.data.error.message : `Request failed (${res.status}).`);
   }
@@ -28,6 +34,8 @@ async function request<S extends z.ZodType>(url: string, schema: S, init?: Reque
 }
 
 export const api = {
+  login: (passcode: string) => request("/api/auth/login", dashboardAuthResponseSchema, { method: "POST", body: JSON.stringify({ passcode }) }),
+  logout: () => request("/api/auth/logout", dashboardAuthResponseSchema, { method: "POST" }),
   settings: () => request("/api/settings", settingsSchema),
   candidates: () => request("/api/candidates?includeTest=true", z.array(candidateSchema)),
   candidate: (id: string) => request(`/api/candidates/${id}`, candidateDetailSchema),

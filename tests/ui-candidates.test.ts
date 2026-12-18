@@ -82,3 +82,14 @@ describe("test call separation", () => {
     expect(testCall({ ...base, latestCall: call("live") })).toBeNull();
   });
 });
+
+import { safeNext } from "@/lib/ui/redirect";
+describe("safeNext", () => {
+  it("allows same-origin dashboard paths only", () => {
+    expect(safeNext("/dashboard/candidates/abc?x=1")).toBe("/dashboard/candidates/abc?x=1");
+    expect(safeNext("/dashboard")).toBe("/dashboard");
+    for (const bad of ["https://evil.example/dashboard", "//evil.example", "/\\evil.example", "/api/candidates", "/dashboardx", "", null, undefined]) {
+      expect(safeNext(bad)).toBe("/dashboard");
+    }
+  });
+});

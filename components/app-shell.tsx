@@ -4,6 +4,8 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Phone, SlidersHorizontal, Users } from "lucide-react";
 import { SocialLinks } from "./social-links";
+import { LogOut } from "lucide-react";
+import { api } from "@/lib/ui/api";
 import { liveCall } from "@/lib/ui/candidates";
 import { useData } from "./data-provider";
 import { Avatar } from "./ui/avatar";
@@ -22,6 +24,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     "/dashboard": candidates?.length,
     "/dashboard/calls": candidates?.filter((c) => liveCall(c)).length,
   };
+  async function signOut() {
+    try { await api.logout(); } catch { /* still leave */ }
+    window.location.assign(new URL("/", window.location.origin));
+  }
   const active = (href: string) => (href === "/dashboard" ? path === "/dashboard" || path.startsWith("/dashboard/candidates") : path.startsWith(href));
 
   return (
@@ -42,10 +48,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mt-auto border-t border-line px-4 py-4">
           <div className="flex items-center gap-3 px-1">
             <Avatar name="HR team" size={36} />
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="t-small-m text-ink">HR team</div>
               <div className="t-small text-ink-3">HireRight Tech</div>
             </div>
+            <button type="button" onClick={signOut} aria-label="Sign out" title="Sign out"
+              className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-sunken hover:text-ink">
+              <LogOut className="size-4" strokeWidth={1.75} />
+            </button>
           </div>
         </div>
       </aside>
@@ -60,6 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
+        <button type="button" onClick={signOut} className="t-small-m rounded-md px-2.5 py-1.5 text-ink-2">Sign out</button>
       </header>
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-12 pt-6 sm:px-8 xl:px-12 lg:pt-8">
