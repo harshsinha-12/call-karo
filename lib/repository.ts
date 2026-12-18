@@ -16,6 +16,7 @@ export interface Repository {
   getCall(id: string): Promise<Call | null>;
   getCallBySid(sid: string): Promise<Call | null>;
   saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate): Promise<void>;
+  takeCallRateSlot(candidateId: string): Promise<boolean>;
   createOutboundCall(candidateId: string, mode: CallRequest["mode"]): Promise<Call>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
@@ -44,6 +45,7 @@ export function candidateView(record: CandidateRecord, call?: Call | null, enric
 export class MemoryRepository implements Repository {
   protected candidates: CandidateRecord[];
   protected calls: Call[];
+  private callRate = { minute: -1, total: 0, byCandidate: new Map<string, number>() };
   private judgeAttempts = new Map<string, string>();
   private enrichmentLeases = new Map<string, { leaseId: string; expiresAt: number }>();
   private enrichmentBudget = { day: "", count: 0 };
@@ -97,6 +99,16 @@ export class MemoryRepository implements Repository {
     this.judgeAttempts.set(key, update.attemptedAt);
     call.judge = update.judge ?? call.judge;
     call.judge_error = update.error;
+  }
+
+  async takeCallRateSlot(candidateId: string) {
+    const minute = Math.floor(Date.now() / 60000);
+    if (this.callRate.minute !== minute) this.callRate = { minute, total: 0, byCandidate: new Map() };
+    const attempts = this.callRate.byCandidate.get(candidateId) ?? 0;
+    if (attempts >= 2 || this.callRate.total >= 12) return false;
+    this.callRate.byCandidate.set(candidateId, attempts + 1);
+    this.callRate.total += 1;
+    return true;
   }
 
   async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {

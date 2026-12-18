@@ -1,0 +1,96 @@
+# HireRight SDE Screener backend
+
+Next.js App Router API for the HireRight Tech screening dashboard. The placeholder page identifies the app. Frontend code can import the shared Zod schemas and TypeScript types from [lib/contract.ts](lib/contract.ts).
+
+```mermaid
+flowchart LR
+  HR[HR dashboard] --> Gate[Dashboard passcode]
+  Gate --> API[Next.js API]
+  API --> Repo{Repository}
+  Repo -->|Demo| Memory[Fake applicants in memory]
+  Repo -->|Production| DB[(Supabase Postgres)]
+  API -->|Outbound test or confirmed live call| CK[CallKaro]
+  CK -->|Authenticated call_ended| Hook[Webhook route]
+  Hook --> Repo
+  Hook -->|After acknowledgement, when enabled| Judge[OpenAI judge]
+  Judge --> Repo
+  API -->|Applicant GitHub URL, when enabled| Monid[Monid REST]
+  Monid --> API
+```
+
+## Run locally
+
+Use Node.js 22.13 or later.
+
+```sh
+npm ci
+npm run dev
+```
+
+With no environment file, `http://localhost:3000/api/candidates` returns 12 fake applicants. Candidate changes and call records are in memory and reset when the server process restarts. Test calls are simulated in demo mode, including when no test phone is configured. Both demo mode and the absence of Supabase configuration select the memory repository.
+
+To replay the fake webhook locally, copy `.env.example` to `.env.local`, set a local `CALLKARO_WEBHOOK_SECRET`, and restart the dev server. Run `npm run webhook:sample` twice. Both responses should be HTTP 200. The seeded Aarav Sample record should have one call for `fixture-call-ended`. For a different dev-server port, run `npm run webhook:sample -- 3100`.
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+## Configure Supabase and Vercel
+
+1. Open your Supabase project's SQL Editor. Run the SQL files in [supabase/migrations](supabase/migrations) in filename order, one file at a time. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
+2. Add the variables below to the Vercel deployment environment you plan to use. Set `DEMO_MODE=false`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `DASHBOARD_PASSWORD` to enable persistence and dashboard authentication. Keep credentials server-side.
+3. Deploy the app and visit the dashboard over HTTPS. Use username `hr` and the shared `DASHBOARD_PASSWORD` when prompted. HTTP clients can use Basic authentication with the same credentials. Webhook requests authenticate with their own header.
+4. Add applicants using `POST /api/candidates`. Provide E.164 numbers and optional applicant-submitted profile URLs.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DEMO_MODE` | Auto-detect | `true` forces the fake in-memory repository and skips the dashboard gate. Missing Supabase URL or key also enables demo mode. |
+| `SUPABASE_URL` | Empty | Supabase project URL. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Empty | Server-only Supabase secret key or legacy service-role JWT. |
+| `DASHBOARD_PASSWORD` | Empty | Shared dashboard passcode. Persistent mode rejects dashboard access until set. |
+| `CALLKARO_API_KEY` | Empty | Server-only CallKaro API key for outbound calls. |
+| `CALLKARO_AGENT_ID` | Empty | ID of the HireRight SDE Screener agent. |
+| `CALLKARO_WEBHOOK_SECRET` | Empty | Shared secret for the `X-CallKaro-Webhook-Secret` header. |
+| `TEST_PHONE_NUMBER` | Empty | E.164 number controlled by the team for test calls. Example reserved placeholder `+12025550199`. |
+| `ALLOW_LIVE_CALLS` | `false` | `true` enables confirmed live calls in persistent mode. |
+| `JUDGE_ENABLED` | `false` | `true` enables background judging and manual reruns. |
+| `OPENAI_API_KEY` | Empty | Server-side key for the OpenAI Responses API. |
+| `OPENAI_JUDGE_MODEL` | Empty | OpenAI model ID with strict structured output support. |
+| `ENRICHMENT_ENABLED` | `false` | `true` enables GitHub enrichment in persistent mode. |
+| `MONID_API_KEY` | Empty | Server-only Monid REST API key. |
+| `MONID_DAILY_CAP` | `50` | Monid `/v1/run` attempts per UTC day across the database. `0` allows existing cached results only. |
+
+## Connect CallKaro
+
+1. In the HireRight SDE Screener agent, configure the post-call variables listed by `postCallSchema` and add the webhook destination `https://<deployment-host>/api/webhooks/callkaro` for `call_ended`.
+2. Add `X-CallKaro-Webhook-Secret` as a custom header. Use the Secrets Vault value `x_secrets.HR_SCREENING_WEBHOOK` and set that vault secret to the same value as `CALLKARO_WEBHOOK_SECRET` on Vercel. CallKaro must be able to reach the endpoint through any deployment protection.
+3. Set `CALLKARO_API_KEY`, `CALLKARO_AGENT_ID`, and a team-controlled `TEST_PHONE_NUMBER`. Keep `ALLOW_LIVE_CALLS=false` while testing. Submit `{"mode":"test"}` and verify the webhook stores the transcript, recording URL, and typed extraction on the returned dashboard call ID.
+4. Inspect the raw extraction on the full call response and compare it with the configured variables. The fixture and docs cover the expected envelope. The exact extraction shapes and spelling for your live agent still need confirmation.
+
+In persistent mode, test calls only dial the configured test phone. If it matches the applicant phone, the request is rejected. Live calls require both `ALLOW_LIVE_CALLS=true` and `{"mode":"live","confirm":true}`. The call endpoint allows 2 attempts per candidate and 12 total in each fixed minute. A call stays pending if the provider result is ambiguous. Check CallKaro history before retrying an ambiguous request.
+
+The webhook uses `callSid` to keep one finalized call per provider call. It checks a stored provider SID first, then app call ID or candidate ID in metadata. Unmatched calls are retained without a candidate. It stores the raw envelope alongside the normalized fields. Once stored, webhook delivery returns 200. The background judge can be rerun from `POST /api/calls/[id]/judge`. A difference of two technical points or any recommendation mismatch flags the call for HR review. Judge failures are recorded on the call. Review should use the interview evidence and the transcript.
+
+See [CallKaro outbound call](https://docs.callkaro.ai/api-reference/outbound-call.md), [call-ended event](https://docs.callkaro.ai/webhook/call-ended.md), and [webhook delivery](https://docs.callkaro.ai/webhook/introduction.md).
+
+## Enrichment and priority
+
+The enrichment route reads an applicant's stored HTTPS GitHub profile URL and calls Monid `POST /v1/run` with `provider: "litescrape"`, `endpoint: "/github/user"`, and `input: {username}`. The catalog and provider docs describe this route and input. Confirm the live Monid input and output with one applicant-approved profile before enabling it for the team. Successful results are cached for 24 hours. Each upstream attempt, including an error, uses one quota slot.
+
+Only allowlisted public profile signals are stored. A missing city can get a GitHub location suggestion with `verified: false`. The original city remains as entered. The GitHub-only integration leaves LinkedIn and suggested college empty.
+
+Call priority is deterministic and separate from technical scoring.
+
+| Signal | Points |
+| --- | --- |
+| Public repositories | 3 each, up to 60 |
+| Followers | 1 each, up to 20 |
+| Nonempty public bio | 10 |
+| Nonempty public location | 10 |
+
+Missing signals contribute zero. A score of 0 to 100 and the reasons are stored with the enrichment. `sort=priority` ranks higher values first, then falls back to recency for ties. `sort=score` ranks by the latest judge score when present, then uses the platform score when no judge score exists. `sort=recent` sorts by latest call time or applicant creation time.
+
+See [Monid REST quickstart](https://monid.ai/docs/guide/quickstart-api.md), [Monid GitHub catalog](https://monid.ai/tools/github), and [Litescrape GitHub input reference](https://litescrape.com/docs/github-user).

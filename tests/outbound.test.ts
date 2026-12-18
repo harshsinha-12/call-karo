@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/candidates/[id]/call/route";
+import { MemoryRepository, repository } from "@/lib/repository";
+import { demoCandidates } from "@/lib/seed";
+
+vi.mock("@/lib/repository", { spy: true });
+
+const candidate = demoCandidates[1];
+const testPhone = "+12025550199";
+const outbound = vi.fn<typeof fetch>();
+
+function submit(mode: "test" | "live", confirm?: boolean) {
+  const request = new Request(`http://localhost/api/candidates/${candidate.id}/call`, {
+    method: "POST", body: JSON.stringify({ mode, confirm }),
+  });
+  return POST(request, { params: Promise.resolve({ id: candidate.id }) });
+}
+
+describe("outbound call safeguards", () => {
+  let repo: MemoryRepository;
+  beforeEach(() => {
+    vi.setSystemTime(new Date("2026-12-18T00:00:05Z"));
+    vi.stubEnv("DEMO_MODE", "false");
+    vi.stubEnv("SUPABASE_URL", "https://example.invalid");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-key");
+    vi.stubEnv("ALLOW_LIVE_CALLS", "false");
+    vi.stubEnv("CALLKARO_API_KEY", "fixture-key");
+    vi.stubEnv("CALLKARO_AGENT_ID", "fixture-agent");
+    vi.stubEnv("TEST_PHONE_NUMBER", testPhone);
+    outbound.mockReset();
+    vi.stubGlobal("fetch", outbound);
+    repo = new MemoryRepository();
+    vi.mocked(repository).mockReturnValue(repo);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("uses only the test number and sends sparse metadata with the documented API fields", async () => {
+    outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: "fixture-sid" }));
+    const response = await submit("test");
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toEqual({ callId: expect.any(String), status: "queued" });
+    const [url, init] = outbound.mock.calls[0];
+    expect(url).toBe("https://api.callkaro.ai/call/outbound");
+    expect(init?.headers).toMatchObject({ "X-API-KEY": "fixture-key" });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      agent_id: "fixture-agent", to_number: testPhone,
+      metadata: {
+        name: candidate.name, city: candidate.city, graduation_year: candidate.graduation_year,
+        app_call_id: result.callId, candidate_id: candidate.id,
+      },
+    });
+    expect(await repo.getCall(result.callId)).toMatchObject({ mode: "test", callkaro_call_sid: "fixture-sid" });
+  });
+
+  it("rejects missing, invalid, or applicant-matching test destinations before calling", async () => {
+    for (const number of [undefined, "5550199", candidate.phone]) {
+      vi.stubEnv("TEST_PHONE_NUMBER", number);
+      expect((await submit("test")).status).toBe(number === candidate.phone ? 403 : 503);
+    }
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it("requires both live confirmations and supports the alternate provider response", async () => {
+    expect((await submit("live", true)).status).toBe(403);
+    vi.stubEnv("ALLOW_LIVE_CALLS", "true");
+    expect((await submit("live")).status).toBe(403);
+    expect((await submit("live", false)).status).toBe(403);
+    expect(outbound).not.toHaveBeenCalled();
+
+    outbound.mockResolvedValueOnce(Response.json({ status: "success", call_id: "other-fixture-sid" }));
+    const response = await submit("live", true);
+    expect(response.status).toBe(200);
+    expect(JSON.parse(String(outbound.mock.calls[0][1]?.body)).to_number).toBe(candidate.phone);
+    const { callId } = await response.json();
+    expect(await repo.getCall(callId)).toMatchObject({ mode: "live", callkaro_call_sid: "other-fixture-sid" });
+  });
+
+  it("simulates in demo mode even with provider keys and rate limits repeated requests", async () => {
+    vi.stubEnv("DEMO_MODE", "true");
+    vi.stubEnv("TEST_PHONE_NUMBER", undefined);
+    vi.stubEnv("ALLOW_LIVE_CALLS", "true");
+    expect((await submit("live", true)).status).toBe(403);
+    expect((await submit("test")).status).toBe(200);
+    expect((await submit("test")).status).toBe(200);
+    expect((await submit("test")).status).toBe(429);
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it("records failures without automatically retrying ambiguous provider results", async () => {
+    outbound.mockResolvedValueOnce(Response.json({ status: "error" }, { status: 400 }));
+    outbound.mockRejectedValueOnce(new Error("fixture timeout"));
+    expect((await submit("test")).status).toBe(502);
+    expect((await submit("test")).status).toBe(502);
+    const modes = (await repo.candidateCalls(candidate.id)).filter((call) => call.created_at.startsWith("2026-12-18"));
+    expect(modes.map((call) => call.status).sort()).toEqual(["failed", "pending"]);
+    expect(outbound).toHaveBeenCalledTimes(2);
+  });
+});

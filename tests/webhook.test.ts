@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/callkaro/route";
 import { parseCallEnded, webhookEnvelopeSchema } from "@/lib/call-ended";
 import { MemoryRepository } from "@/lib/repository";
+import { after } from "next/server";
+import { mapPostCall } from "@/lib/post-call";
 import fixture from "./fixtures/call-ended.json";
+
+vi.mock("next/server", () => ({ after: vi.fn() }));
 
 vi.mock("@/lib/repository", { spy: true });
 import { repository } from "@/lib/repository";
@@ -11,6 +15,10 @@ const payload = webhookEnvelopeSchema.parse(fixture);
 const candidate = fixture.data.call_metadata.candidate_id;
 
 describe("call ended webhook", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("JUDGE_ENABLED", "false");
+  });
   afterEach(() => vi.unstubAllEnvs());
 
   it("maps the fixture, including detail fallback, and keeps the original post_call", () => {
@@ -35,6 +43,33 @@ describe("call ended webhook", () => {
     expect(responses.map((response) => response.status)).toEqual([200, 200]);
     expect((await repo.candidateCalls(candidate)).filter((call) => call.callkaro_call_sid === payload.data.callSid))
       .toEqual([expect.objectContaining({ transcript: fixture.data.transcription, recordingUrl: fixture.data.recordingUrl })]);
+  });
+
+  it("schedules judging only for the first authenticated delivery", async () => {
+    const repo = new MemoryRepository();
+    vi.mocked(repository).mockReturnValue(repo);
+    vi.stubEnv("CALLKARO_WEBHOOK_SECRET", "fixture-secret");
+    vi.stubEnv("JUDGE_ENABLED", "true");
+    for (let index = 0; index < 2; index += 1) {
+      const request = new Request("http://localhost/api/webhooks/callkaro", {
+        method: "POST", headers: { "X-CallKaro-Webhook-Secret": "fixture-secret" }, body: JSON.stringify(fixture),
+      });
+      expect((await POST(request)).status).toBe(200);
+    }
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(await repo.getCallBySid(fixture.data.callSid)).toMatchObject({ status: "ended", judge: null });
+  });
+
+  it("accepts renamed variable arrays, rejects invalid scores and handles carrier-only outcomes", () => {
+    const postCall = mapPostCall([
+      { name: "Tech Score", value: "12" },
+      { name: "Current City", value: "Pune" },
+      { name: "Name Confirmed", value: false },
+    ], { technical_score: { value: 2 } }, "USER_UNAVAILABLE");
+    expect(postCall).toMatchObject({
+      technical_score: 2, city: "Pune", name_confirmed: false,
+      call_outcome: "no_response", recommendation: null,
+    });
   });
 
   it("preserves the outbound ID when the webhook wins the response race without metadata", async () => {

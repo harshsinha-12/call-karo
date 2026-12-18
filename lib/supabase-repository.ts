@@ -10,6 +10,12 @@ import type { JudgeUpdate } from "./judge";
 import type { Call } from "./contract";
 import type { Repository } from "./repository";
 
+function databaseResult<T>(schema: z.ZodType<T>, data: unknown): T {
+  const result = schema.safeParse(data);
+  if (!result.success) throw new Error("Unexpected data from Supabase");
+  return result.data;
+}
+
 export class SupabaseRepository implements Repository {
   private readonly root: URL;
 
@@ -33,7 +39,7 @@ export class SupabaseRepository implements Repository {
   }
 
   private async rows<T>(path: string, schema: z.ZodType<T>, filters: Record<string, string>): Promise<T[]> {
-    return z.array(schema).parse(await this.request(path, filters));
+    return databaseResult(z.array(schema), await this.request(path, filters));
   }
 
   private async allRows<T extends { id: string }>(path: string, schema: z.ZodType<T>, filters: Record<string, string>) {
@@ -62,7 +68,7 @@ export class SupabaseRepository implements Repository {
     const result = await this.request("candidates", {}, {
       method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(input),
     });
-    const [candidate] = z.tuple([candidateRecordSchema]).parse(result);
+    const [candidate] = databaseResult(z.tuple([candidateRecordSchema]), result);
     return { ...candidate, latestCall: null, priority: null };
   }
 
@@ -88,28 +94,32 @@ export class SupabaseRepository implements Repository {
     });
   }
 
+  async takeCallRateSlot(candidateId: string) {
+    return databaseResult(z.boolean(), await this.rpc("take_call_rate_slot", { target_id: candidateId }));
+  }
+
   async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
     const payload = await this.request("calls", {}, {
       method: "POST", headers: { Prefer: "return=representation" },
       body: JSON.stringify({ candidate_id: candidateId, mode, status: "pending" }),
     });
-    return z.tuple([callSchema]).parse(payload)[0];
+    return databaseResult(z.tuple([callSchema]), payload)[0];
   }
 
   async settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed") {
-    return callStatusSchema.parse(await this.rpc("settle_outbound_call", {
+    return databaseResult(callStatusSchema, await this.rpc("settle_outbound_call", {
       target_id: id, provider_sid: sid, new_status: status,
     }));
   }
 
   async ingestEndedCall(input: EndedCall, match: WebhookMatch) {
-    return ingestionSchema.parse(await this.rpc("ingest_ended_call", {
+    return databaseResult(ingestionSchema, await this.rpc("ingest_ended_call", {
       payload: input, target_id: match.callId, metadata_candidate_id: match.candidateId,
     }));
   }
 
   async reserveEnrichment(id: string, cap: number) {
-    return enrichmentReservationSchema.parse(await this.rpc("reserve_enrichment", { target_id: id, daily_cap: cap }));
+    return databaseResult(enrichmentReservationSchema, await this.rpc("reserve_enrichment", { target_id: id, daily_cap: cap }));
   }
 
   async finishEnrichment(id: string, leaseId: string, result: Enrichment | null) {

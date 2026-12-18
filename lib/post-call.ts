@@ -28,7 +28,7 @@ const keyFor = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function fields(raw: unknown) {
   const root = asRecord(raw);
-  const wrappers = [root.variables, root.results, root.values, root.extracted_variables, root];
+  const wrappers = [root.variables, root.results, root.values, root.extracted_variables, Array.isArray(raw) ? raw : root];
   const result = new Map<string, unknown>();
   for (const wrapper of wrappers) {
     const entries = Array.isArray(wrapper) ? wrapper : Object.entries(asRecord(wrapper))
