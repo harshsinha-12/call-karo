@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --surface-sunken: #f4f4f2;
+  --line: #e9e8e5;
+  --line-strong: #d6d4cf;
+  --ink: #141414;
+  --ink-2: #57534e;
+  --ink-3: #9a958e;
+  --accent: #e5566d;
+  --accent-soft: #fdebee;
+  --primary: #141414;
+  --on-primary: #ffffff;
+  --good: #16794c;
+  --good-soft: #e6f5ec;
+  --warn: #a15c07;
+  --warn-soft: #fdf1dc;
+  --bad: #c03221;
+  --bad-soft: #fce8e5;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--surface-sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html { background: var(--bg); color-scheme: light; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--accent-soft); }
+
+/* Type scale */
+.t-display-m { font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.018em; }
+.t-display-l { font-size: 40px; line-height: 44px; font-weight: 600; letter-spacing: -0.024em; }
+.t-heading { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: -0.004em; }
+.t-body { font-size: 13.5px; line-height: 20px; font-weight: 400; }
+.t-body-m { font-size: 13.5px; line-height: 20px; font-weight: 500; }
+.t-small { font-size: 12px; line-height: 16px; font-weight: 400; }
+.t-small-m { font-size: 12px; line-height: 16px; font-weight: 500; }
+.t-label {
+  font-family: var(--font-mono); font-size: 10.5px; line-height: 14px; font-weight: 500;
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.t-mono { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; font-weight: 400; }
+.t-number-l { font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.024em; }
+
+/* Focus ring, keyboard only */
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+
+@keyframes ck-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.skeleton {
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface-sunken) 30%, #fbfbfa 50%, var(--surface-sunken) 70%);
+  background-size: 200% 100%;
+  animation: ck-shimmer 1.4s linear infinite;
+}
+@keyframes ck-pop { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes ck-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

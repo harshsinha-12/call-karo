@@ -1,3 +1,3 @@
 export default function Home() {
-  return <main><h1>HireRight SDE Screener</h1></main>;
+  return <h1 className="t-display-m">Candidates</h1>;
 }

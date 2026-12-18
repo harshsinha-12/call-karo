@@ -1,0 +1,40 @@
+import { z } from "zod";
+import {
+  callResponseSchema, callSchema, candidateDetailSchema, candidateSchema, errorSchema,
+  judgeSchema, settingsSchema,
+  type CallRequest, type CreateCandidateRequest,
+} from "@/lib/contract";
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+}
+
+async function request<S extends z.ZodType>(url: string, schema: S, init?: RequestInit): Promise<z.output<S>> {
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, cache: "no-store", headers: { "Content-Type": "application/json", ...init?.headers } });
+  } catch {
+    throw new ApiError(0, "network", "Could not reach the server.");
+  }
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const parsed = errorSchema.safeParse(body);
+    throw new ApiError(res.status, parsed.success ? parsed.data.error.code : "unknown",
+      parsed.success ? parsed.data.error.message : `Request failed (${res.status}).`);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new ApiError(res.status, "bad_response", "Unexpected response from the server.");
+  return parsed.data;
+}
+
+export const api = {
+  settings: () => request("/api/settings", settingsSchema),
+  candidates: () => request("/api/candidates", z.array(candidateSchema)),
+  candidate: (id: string) => request(`/api/candidates/${id}`, candidateDetailSchema),
+  createCandidate: (input: CreateCandidateRequest) =>
+    request("/api/candidates", candidateSchema, { method: "POST", body: JSON.stringify(input) }),
+  placeCall: (id: string, body: CallRequest) =>
+    request(`/api/candidates/${id}/call`, callResponseSchema, { method: "POST", body: JSON.stringify(body) }),
+  call: (id: string) => request(`/api/calls/${id}`, callSchema),
+  judge: (id: string) => request(`/api/calls/${id}/judge`, judgeSchema, { method: "POST" }),
+};
