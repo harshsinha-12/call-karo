@@ -1,3 +1,5 @@
+"use client";
+import { CandidatesView } from "@/components/candidates/candidates-view";
 export default function Home() {
-  return <h1 className="t-display-m">Candidates</h1>;
+  return <CandidatesView />;
 }
