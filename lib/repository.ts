@@ -1,6 +1,6 @@
 import "server-only";
 import type { OutboundReservation } from "./callkaro";
-import type { EnrichmentReservation } from "./monid";
+import type { EnrichmentReservation, EnrichmentSources } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
@@ -20,7 +20,7 @@ export interface Repository {
   beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null): Promise<OutboundReservation>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
-  reserveEnrichment(id: string, cap: number): Promise<EnrichmentReservation>;
+  reserveEnrichment(id: string, cap: number, sources: EnrichmentSources): Promise<EnrichmentReservation>;
   finishEnrichment(id: string, leaseId: string, result: Enrichment | null): Promise<void>;
   ingestEndedCall(input: EndedCall, match: WebhookMatch): Promise<{ id: string; firstDelivery: boolean }>;
 }
@@ -188,15 +188,23 @@ export class MemoryRepository implements Repository {
     return this.enrichments.get(id) ?? null;
   }
 
-  async reserveEnrichment(id: string, cap: number): Promise<EnrichmentReservation> {
+  async reserveEnrichment(id: string, cap: number, sources: EnrichmentSources): Promise<EnrichmentReservation> {
     const now = Date.now();
+    const candidate = this.candidates.find((item) => item.id === id);
+    if (!candidate || candidate.github_url !== sources.github_url || candidate.linkedin_url !== sources.linkedin_url) {
+      return { status: "profile_changed" };
+    }
     const enrichment = this.enrichments.get(id);
-    if (enrichment && Date.parse(enrichment.enriched_at) > now - 86400000) return { status: "cached", enrichment };
+    if (enrichment && Date.parse(enrichment.enriched_at) > now - 86400000
+      && Boolean(enrichment.github) === Boolean(sources.github) && Boolean(enrichment.linkedin) === Boolean(sources.linkedin)) {
+      return { status: "cached", enrichment };
+    }
     if ((this.enrichmentLeases.get(id)?.expiresAt ?? 0) > now) return { status: "in_progress" };
     const day = new Date(now).toISOString().slice(0, 10);
     if (this.enrichmentBudget.day !== day) this.enrichmentBudget = { day, count: 0 };
-    if (this.enrichmentBudget.count >= cap) return { status: "cap_reached" };
-    this.enrichmentBudget.count += 1;
+    const count = Number(Boolean(sources.github)) + Number(Boolean(sources.linkedin));
+    if (count < 1 || this.enrichmentBudget.count + count > cap) return { status: "cap_reached" };
+    this.enrichmentBudget.count += count;
     const leaseId = randomUUID();
     this.enrichmentLeases.set(id, { leaseId, expiresAt: now + 60000 });
     return { status: "reserved", leaseId };

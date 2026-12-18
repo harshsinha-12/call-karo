@@ -6,7 +6,7 @@ import {
   callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
   type CallRequest, type CreateCandidateRequest, type Enrichment,
 } from "./contract";
-import { enrichmentReservationSchema } from "./monid";
+import { enrichmentReservationSchema, type EnrichmentSources } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { Call } from "./contract";
 import type { Repository } from "./repository";
@@ -113,14 +113,18 @@ export class SupabaseRepository implements Repository {
     }));
   }
 
-  async reserveEnrichment(id: string, cap: number) {
-    return databaseResult(enrichmentReservationSchema, await this.rpc("reserve_enrichment", { target_id: id, daily_cap: cap }));
+  async reserveEnrichment(id: string, cap: number, sources: EnrichmentSources) {
+    return databaseResult(enrichmentReservationSchema, await this.rpc("reserve_profile_enrichment", {
+      target_id: id, daily_cap: cap, sources,
+    }));
   }
 
   async finishEnrichment(id: string, leaseId: string, result: Enrichment | null) {
-    const verifiedResult = result?.github
-      ? { ...result, github: { ...result.github, personal_account_verified: true } }
-      : result;
+    const verifiedResult = result ? {
+      ...result,
+      github: result.github ? { ...result.github, personal_account_verified: true } : null,
+      linkedin: result.linkedin ? { ...result.linkedin, personal_profile_verified: true } : null,
+    } : null;
     await this.rpc("finish_enrichment", { target_id: id, reservation_id: leaseId, result: verifiedResult });
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePriority } from "@/lib/priority";
+import { combinePriorities, computeLinkedInPriority, computePriority } from "@/lib/priority";
 
 describe("call priority", () => {
   it("caps popularity and repository signals at 100 total", () => {
@@ -22,4 +22,16 @@ describe("call priority", () => {
     expect(computePriority(profile, false).score).toBe(23);
     expect(computePriority(profile, true).score).toBe(33);
   });
+});
+
+it("scores LinkedIn role relevance, work history, and education with caps", () => {
+  const linkedin = computeLinkedInPriority({
+    headline: "Senior Software Engineer", current_role: null, years_experience: 12, education_present: true,
+  });
+  expect(linkedin.score).toBe(100);
+  const unrelated = computeLinkedInPriority({
+    headline: "Sales Director", current_role: "Account Manager", years_experience: 2, education_present: false,
+  });
+  expect(unrelated.score).toBe(16);
+  expect(combinePriorities({ score: 25, reasons: ["repos"] }, linkedin).score).toBe(63);
 });

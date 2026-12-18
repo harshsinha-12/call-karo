@@ -79,9 +79,9 @@ See [CallKaro outbound call](https://docs.callkaro.ai/api-reference/outbound-cal
 
 ## Enrichment and priority
 
-The enrichment route reads an applicant's stored HTTPS GitHub profile URL and calls Monid `POST /v1/run` with `provider: "litescrape"`, `endpoint: "/github/user"`, and `input: {username}`. The catalog and provider docs describe this route and input. Confirm the live Monid input and output with one applicant-approved profile before enabling it for the team. Only verified personal accounts receive scores. If Monid omits the account type, the server checks the same username through GitHub’s public API. Prior cached results without account verification are refreshed on the next enrichment request. Successful results are cached for 24 hours. Each upstream attempt, including an error, uses one quota slot.
+The enrichment route uses applicant profile URLs already on file. For GitHub it sends `litescrape /github/user` with `input: {username}`. For LinkedIn it sends `ploid /linkedin/profile` with `input: {url}`. Both requests go to Monid `POST /v1/run`. Each profile attempt uses one slot in the shared UTC daily cap, including failed attempts. When both profiles are supplied, the API reserves both slots before sending either request. Successful results are cached for 24 hours.
 
-Only allowlisted public profile signals are stored. A missing city can get a GitHub location suggestion with `verified: false`. The original city remains as entered. The GitHub-only integration leaves LinkedIn and suggested college empty.
+Only allowlisted public profile signals are stored. GitHub accounts must be personal accounts. If Monid omits the GitHub account type, the server checks the same username through GitHub’s public API. A LinkedIn college or location can suggest a value for a missing applicant field. Suggestions are labeled `verified: false` and are kept separate from the candidate’s own details.
 
 Call priority is deterministic and separate from technical scoring.
 
@@ -92,6 +92,8 @@ Call priority is deterministic and separate from technical scoring.
 | Nonempty public bio | 10 |
 | Nonempty public location | 10 |
 
-Missing signals contribute zero. A score of 0 to 100 and the reasons are stored with the enrichment. `sort=priority` ranks higher values first, then falls back to recency for ties. `sort=score` ranks by the latest judge score when present, then uses the platform score when no judge score exists. `sort=recent` sorts by latest call time or applicant creation time.
+LinkedIn gives 50 points for a software role in the headline or current position, 8 points per complete year of dated work history up to 40, and 10 for an education entry with a school listed. Overlapping positions count once. Missing or unparseable dates contribute no tenure. If both sources are present, their scores are averaged and rounded to the nearest integer. Missing signals contribute zero. A score of 0 to 100 and the reasons are stored with the enrichment. `sort=priority` ranks higher values first, then falls back to recency for ties. `sort=score` ranks by the latest judge score when present, then uses the platform score when no judge score exists. `sort=recent` sorts by latest call time or applicant creation time.
 
 See [Monid REST quickstart](https://monid.ai/docs/guide/quickstart-api.md), [Monid GitHub catalog](https://monid.ai/tools/github), [Litescrape GitHub input reference](https://litescrape.com/docs/github-user), and [GitHub public user lookup](https://docs.github.com/en/rest/users/users#get-a-user).
+
+See [Monid LinkedIn profile input](https://monid.ai/blog/guides/proxycurl-shutdown-linkedin-data-alternatives#replace-the-profile-call) and [Ploid profile fields](https://docs.ploid.com/api/linkedin).
