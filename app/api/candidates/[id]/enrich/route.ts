@@ -1,6 +1,6 @@
 import { featureFlags } from "@/lib/env";
 import { handle, HttpError, json, requireId } from "@/lib/http";
-import { enrichmentSources, fetchEnrichment, monidConfig } from "@/lib/monid";
+import { currentSuggestions, enrichmentSources, fetchEnrichment, monidConfig } from "@/lib/monid";
 import { repository } from "@/lib/repository";
 
 export const maxDuration = 40;
@@ -19,14 +19,17 @@ export function POST(_request: Request, context: { params: Promise<{ id: string 
 
     const { key, cap } = monidConfig();
     const reservation = await repo.reserveEnrichment(id, cap, sources);
-    if (reservation.status === "cached") return json(reservation.enrichment);
+    if (reservation.status === "cached") return json(currentSuggestions(reservation.enrichment, candidate));
     if (reservation.status === "cap_reached") throw new HttpError(429, "enrichment_cap_reached", "Today's enrichment cap has been reached.");
     if (reservation.status === "in_progress") throw new HttpError(409, "enrichment_in_progress", "Enrichment is already running.");
     if (reservation.status === "profile_changed") throw new HttpError(409, "profile_changed", "The applicant's profile changed. Refresh and try again.");
     try {
       const enrichment = await fetchEnrichment(key, sources, candidate);
-      await repo.finishEnrichment(id, reservation.leaseId, enrichment);
-      return json(enrichment);
+      if (!await repo.finishEnrichment(id, reservation.leaseId, enrichment)) {
+        throw new HttpError(409, "profile_changed", "The enrichment reservation changed. Refresh and try again.");
+      }
+      const current = await repo.getCandidate(id);
+      return json(currentSuggestions(enrichment, current ?? candidate));
     } catch (error) {
       try {
         await repo.finishEnrichment(id, reservation.leaseId, null);

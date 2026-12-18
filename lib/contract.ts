@@ -139,6 +139,24 @@ export const latestCallSchema = z.object({
   recommendation: recommendationSchema.nullable(),
   needs_review: z.boolean(),
 });
+export const callListItemSchema = latestCallSchema.omit({ created_at: true }).extend({
+  candidateId: z.uuid().nullable(),
+  candidateName: z.string().nullable(),
+  mode: callRequestSchema.shape.mode.nullable(),
+  createdAt: z.iso.datetime({ offset: true }),
+  communication_score: scoreSchema.nullable(),
+  judge_communication_score: scoreSchema.nullable(),
+});
+export type CallListItem = z.infer<typeof callListItemSchema>;
+export type CallsResponse = CallListItem[];
+export const callListQuerySchema = z.object({ mode: callRequestSchema.shape.mode.optional() });
+export type CallListQuery = z.infer<typeof callListQuerySchema>;
+
+export const candidatePatchSchema = candidateInputSchema.partial().strict().refine(
+  (input) => Object.keys(input).length > 0, "Provide at least one candidate field",
+);
+export type UpdateCandidateRequest = z.infer<typeof candidatePatchSchema>;
+
 export const candidateRecordSchema = candidateInputSchema.extend({
   id: z.uuid(),
   name: text.nullable(),
@@ -181,6 +199,7 @@ export type SettingsResponse = z.infer<typeof settingsSchema>;
 export type CandidatesResponse = Candidate[];
 export type CreateCandidateResponse = Candidate;
 export type CandidateDetailResponse = CandidateDetail;
+export type UpdateCandidateResponse = CandidateDetail;
 export type CallDetailResponse = Call;
 export type JudgeResponse = Judge;
 export type EnrichmentResponse = Enrichment;
