@@ -1,7 +1,7 @@
 import type { CandidateDetail } from "@/lib/contract";
 import { featureFlags } from "@/lib/env";
 import { handle, HttpError, json, requireId } from "@/lib/http";
-import { repository } from "@/lib/repository";
+import { repository, showCandidateCalls } from "@/lib/repository";
 
 export function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   return handle(async () => {
@@ -13,6 +13,6 @@ export function GET(_request: Request, context: { params: Promise<{ id: string }
     const [calls, enrichment] = await Promise.all([
       repo.candidateCalls(id), showEnrichment ? repo.getEnrichment(id) : null,
     ]);
-    return json<CandidateDetail>({ ...candidate, priority: showEnrichment ? candidate.priority : null, calls, enrichment });
+    return json<CandidateDetail>({ ...showCandidateCalls(candidate, true), priority: showEnrichment ? candidate.priority : null, calls, enrichment });
   });
 }

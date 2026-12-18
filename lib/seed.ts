@@ -51,7 +51,7 @@ export const demoCalls: Call[] = outcomes.map((outcome, index) => {
   };
   return {
     id: id("9000", index), candidate_id: demoCandidates[index].id,
-    callkaro_call_sid: `demo-call-${index + 1}`, mode: null, status: "ended",
+    callkaro_call_sid: `demo-call-${index + 1}`, mode: "live", status: "ended",
     created_at: date(index + 2), ended_at: date(index + 2), transcript: null,
     recordingUrl: null, call_duration: score === null ? 15 : 300,
     hangup_reason: outcome === "callback_requested" ? "busy" : null,
