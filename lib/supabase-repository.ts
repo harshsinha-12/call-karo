@@ -5,6 +5,8 @@ import {
   callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
   type CallRequest, type CreateCandidateRequest,
 } from "./contract";
+import type { JudgeUpdate } from "./judge";
+import type { Call } from "./contract";
 import type { Repository } from "./repository";
 
 export class SupabaseRepository implements Repository {
@@ -71,6 +73,18 @@ export class SupabaseRepository implements Repository {
   async getCall(id: string) {
     const [call] = await this.rows("calls", callSchema, { id: `eq.${id}` });
     return call ?? null;
+  }
+
+  async getCallBySid(sid: string) {
+    const [call] = await this.rows("calls", callSchema, { callkaro_call_sid: `eq.${sid}` });
+    return call ?? null;
+  }
+
+  async saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate) {
+    await this.rpc("save_call_judge", {
+      target_id: call.id, provider_sid: call.callkaro_call_sid, attempted_at: update.attemptedAt,
+      result: update.judge, error_message: update.error,
+    });
   }
 
   async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {

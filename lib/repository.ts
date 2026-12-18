@@ -1,4 +1,5 @@
 import "server-only";
+import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
 import type { Call, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment } from "./contract";
@@ -12,6 +13,8 @@ export interface Repository {
   createCandidate(input: CreateCandidateRequest): Promise<Candidate>;
   candidateCalls(id: string): Promise<Call[]>;
   getCall(id: string): Promise<Call | null>;
+  getCallBySid(sid: string): Promise<Call | null>;
+  saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate): Promise<void>;
   createOutboundCall(candidateId: string, mode: CallRequest["mode"]): Promise<Call>;
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
@@ -38,6 +41,7 @@ export function candidateView(record: CandidateRecord, call?: Call | null, enric
 export class MemoryRepository implements Repository {
   protected candidates: CandidateRecord[];
   protected calls: Call[];
+  private judgeAttempts = new Map<string, string>();
   private rawWebhooks = new Map<string, EndedCall["raw_webhook"]>();
   protected enrichments = new Map<string, Enrichment>();
 
@@ -73,6 +77,21 @@ export class MemoryRepository implements Repository {
 
   async getCall(id: string) {
     return this.calls.find((call) => call.id === id) ?? null;
+  }
+
+  async getCallBySid(sid: string) {
+    return this.calls.find((call) => call.callkaro_call_sid === sid) ?? null;
+  }
+
+  async saveJudge(reference: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate) {
+    const key = reference.callkaro_call_sid ?? reference.id;
+    const call = this.calls.find((item) => reference.callkaro_call_sid
+      ? item.callkaro_call_sid === reference.callkaro_call_sid : item.id === reference.id);
+    if (!call) throw new Error("Call for judgment not found");
+    if (update.attemptedAt < (this.judgeAttempts.get(key) ?? "")) return;
+    this.judgeAttempts.set(key, update.attemptedAt);
+    call.judge = update.judge ?? call.judge;
+    call.judge_error = update.error;
   }
 
   async createOutboundCall(candidateId: string, mode: CallRequest["mode"]) {
