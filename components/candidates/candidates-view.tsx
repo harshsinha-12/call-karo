@@ -8,6 +8,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/components/ui/cn";
 import { applyFilters, isInterviewed, isToCall, needsReview, type Filter, type Sort } from "@/lib/ui/candidates";
 import { ModeBanner } from "@/components/mode-banner";
+import type { Candidate } from "@/lib/contract";
+import { AddApplicantDialog } from "./add-applicant-dialog";
+import { CallDialog } from "@/components/call/call-dialog";
+import { CallTopDialog } from "@/components/call/call-top-dialog";
 import { CandidateTable } from "./candidate-table";
 
 export function CandidatesView() {
@@ -15,6 +19,9 @@ export function CandidatesView() {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [sortChoice, setSort] = useState<Sort | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [topOpen, setTopOpen] = useState(false);
+  const [callFor, setCallFor] = useState<Candidate | null>(null);
 
   const judge = settings?.flags.judge ?? false;
   const enrichment = settings?.flags.enrichment ?? false;
@@ -43,8 +50,8 @@ export function CandidatesView() {
           <p className="t-body mt-1 text-ink-2">SDE role · Round 1 screening · {candidates ? `${all.length} applicants` : "Loading"}</p>
         </div>
         <div className="flex gap-3">
-          <Button variant="secondary" data-action="add-applicant">Add applicant</Button>
-          <Button variant="primary" data-action="call-top-3">Call top 3</Button>
+          <Button variant="secondary" onClick={() => setAdding(true)}>Add applicant</Button>
+          <Button variant="primary" onClick={() => setTopOpen(true)} disabled={!counts.to_call}>Call top 3</Button>
         </div>
       </div>
 
@@ -95,9 +102,12 @@ export function CandidatesView() {
 
       <div className="mt-4">
         <CandidateTable rows={rows} loading={!candidates && !error} error={error} onRetry={refresh}
-          showPriority={enrichment} showJudge={judge} hasFilter={filter !== "all" || query.trim() !== ""}
+          onCall={setCallFor} showPriority={enrichment} showJudge={judge} hasFilter={filter !== "all" || query.trim() !== ""}
           onClear={() => { setFilter("all"); setQuery(""); }} />
       </div>
+      <AddApplicantDialog open={adding} onClose={() => setAdding(false)} />
+      <CallTopDialog open={topOpen} onClose={() => setTopOpen(false)} />
+      <CallDialog open={!!callFor} candidate={callFor} onClose={() => setCallFor(null)} onPlaced={refresh} />
     </div>
   );
 }

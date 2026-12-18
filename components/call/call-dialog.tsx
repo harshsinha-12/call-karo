@@ -1,5 +1,166 @@
 "use client";
-import type { CandidateDetail, Candidate } from "@/lib/contract";
-export function CallDialog(_: { open: boolean; candidate: Candidate | CandidateDetail; onClose: () => void; onPlaced: () => void }) {
-  return null;
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { Phone } from "lucide-react";
+import type { Candidate, CandidateDetail } from "@/lib/contract";
+import { api, ApiError } from "@/lib/ui/api";
+import { maskPhone } from "@/lib/ui/format";
+import { useData } from "@/components/data-provider";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { Dialog } from "@/components/ui/dialog";
+import { SegmentedControl } from "@/components/ui/segmented";
+import { Checkbox } from "@/components/ui/toggle";
+import { useToast } from "@/components/ui/toast";
+
+type Person = Candidate | CandidateDetail;
+type Props = { open: boolean; candidate: Person | null; onClose: () => void; onPlaced?: () => void };
+
+export function CallDialog({ open, candidate, onClose, onPlaced }: Props) {
+  return (
+    <Dialog open={open && !!candidate} onClose={onClose} title={`Call ${candidate?.name ?? "applicant"}`}
+      description="HireRight SDE Screener runs the first-round interview and reports back here.">
+      {candidate && <CallBody candidate={candidate} onClose={onClose} onPlaced={onPlaced} />}
+    </Dialog>
+  );
+}
+
+type Phase = { kind: "form" } | { kind: "placing" } | { kind: "placed"; callId: string; status: "pending" | "queued" | "ended" | "failed"; waited: boolean };
+const POLL_MS = 3000;
+const POLL_LIMIT_MS = 90_000;
+
+function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose: () => void; onPlaced?: () => void }) {
+  const { settings } = useData();
+  const toast = useToast();
+  const liveAllowed = settings?.flags.liveCalls ?? false;
+  const [mode, setMode] = useState<"test" | "live">("test");
+  const [confirm, setConfirm] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ kind: "form" });
+  const [error, setError] = useState<string | null>(null);
+  const placed = useRef(onPlaced);
+  useEffect(() => { placed.current = onPlaced; });
+
+  const live = mode === "live";
+  const testTarget = settings?.testPhoneMasked;
+
+  async function place() {
+    setPhase({ kind: "placing" });
+    setError(null);
+    try {
+      const res = await api.placeCall(candidate.id, live ? { mode, confirm: true } : { mode });
+      toast("success", live ? "Live call placed." : "Test call placed.");
+      placed.current?.();
+      setPhase({ kind: "placed", callId: res.callId, status: res.status, waited: false });
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : "Could not place the call.";
+      setError(message);
+      toast("error", message);
+      setPhase({ kind: "form" });
+    }
+  }
+
+  // Poll until the call ends or we give up.
+  const callId = phase.kind === "placed" ? phase.callId : null;
+  const finished = phase.kind === "placed" && (phase.status === "ended" || phase.status === "failed");
+  useEffect(() => {
+    if (!callId || finished) return;
+    const started = Date.now();
+    const timer = setInterval(async () => {
+      try {
+        const call = await api.call(callId);
+        setPhase((p) => (p.kind === "placed" ? { ...p, status: call.status } : p));
+        if (call.status === "ended" || call.status === "failed") { placed.current?.(); clearInterval(timer); }
+      } catch { /* keep polling */ }
+      if (Date.now() - started > POLL_LIMIT_MS) {
+        clearInterval(timer);
+        setPhase((p) => (p.kind === "placed" ? { ...p, waited: true } : p));
+      }
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [callId, finished]);
+
+  if (phase.kind === "placed") return <Status phase={phase} candidate={candidate} live={live} onClose={onClose} />;
+
+  const rows: [string, string | number | null][] = [
+    ["Name", candidate.name], ["College", candidate.college], ["Graduation", candidate.graduation_year], ["City", candidate.city],
+  ];
+
+  return (
+    <div>
+      <SegmentedControl label="Call mode" value={mode} onChange={(m) => { setMode(m); setConfirm(false); setError(null); }}
+        options={[{ value: "test", label: "Test call" }, { value: "live", label: "Live call", disabled: !liveAllowed }]} />
+      {!liveAllowed && <p className="t-small mt-2 text-ink-3">Live calls are off for this deployment.</p>}
+
+      {live ? (
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-[#E8C58A] bg-warn-soft px-4 py-3.5 text-warn">
+          <Phone className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
+          <div>
+            <div className="t-body-m text-ink">Rings the applicant: {maskPhone(candidate.phone)}</div>
+            <div className="t-small mt-0.5">This is a real call to a real person. They will hear an AI interviewer.</div>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
+          <Phone className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
+          <div>
+            <div className="t-body-m">{testTarget ? `Rings your phone: ${testTarget}` : "Simulated call, no phone rings"}</div>
+            <div className="t-small mt-0.5 text-ink-3">{testTarget ? "The applicant is never contacted." : "Demo mode records a fake call."}</div>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-4 overflow-hidden rounded-xl border border-line">
+        <div className="t-label border-b border-line bg-sunken px-4 py-2.5 text-ink-3">The agent will know</div>
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex min-h-[41px] items-center justify-between border-b border-line px-4 last:border-0">
+            <span className="t-small text-ink-3">{k}</span>
+            {v == null || v === "" ? (
+              <span className="flex items-center gap-2"><span className="t-body-m text-warn">Missing</span><Chip tone="warn">Will ask</Chip></span>
+            ) : <span className="t-body-m">{v}</span>}
+          </div>
+        ))}
+      </div>
+
+      {live && (
+        <div className="mt-4">
+          <Checkbox id="confirm-live" checked={confirm} onChange={setConfirm}>
+            I confirm {candidate.name ?? "this applicant"} applied for this role and expects a call from HireRight Tech.
+          </Checkbox>
+        </div>
+      )}
+      {error && <p role="alert" className="t-small mt-3 text-bad">{error}</p>}
+
+      <div className="mt-5 flex items-center justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" onClick={place} loading={phase.kind === "placing"} disabled={live && !confirm}>
+          {live ? "Place live call" : "Place test call"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Status({ phase, candidate, live, onClose }: {
+  phase: Extract<Phase, { kind: "placed" }>; candidate: Person; live: boolean; onClose: () => void;
+}) {
+  const label = { pending: "Starting", queued: "Calling", ended: "Call finished", failed: "Call failed" }[phase.status];
+  const tone = phase.status === "ended" ? "good" : phase.status === "failed" ? "bad" : "warn";
+  return (
+    <div>
+      <div className="flex items-center gap-3 rounded-xl border border-line px-4 py-4">
+        <Chip tone={tone}>{label}</Chip>
+        <p className="t-body text-ink-2">
+          {phase.status === "ended" ? "The report is ready."
+            : phase.status === "failed" ? "The provider rejected the call."
+            : phase.waited ? "Still waiting. The report appears when the call ends."
+            : live ? "Ringing the applicant. This updates on its own." : "This updates on its own."}
+        </p>
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+        <Link href={`/candidates/${candidate.id}`} onClick={onClose}
+          className="t-body-m rounded-lg border border-primary bg-primary px-[18px] py-2.5 text-on-primary hover:bg-[#2a2a2a]">View report</Link>
+      </div>
+    </div>
+  );
 }
