@@ -232,6 +232,7 @@ export function ReportView({ id }: { id: string }) {
                         <li key={r} className="t-small flex items-center gap-2.5 text-ink-2"><span className="size-1.5 shrink-0 rounded-full bg-good" />{r}</li>
                       ))}
                     </ul>
+                    {detail.enrichment && <Signals e={detail.enrichment} />}
                     {detail.enrichment && (detail.enrichment.suggested.college || detail.enrichment.suggested.city) && (
                       <p className="t-small mt-4 border-t border-line pt-3 text-ink-3">
                         Suggested from profile: {[detail.enrichment.suggested.college?.value, detail.enrichment.suggested.city?.value].filter(Boolean).join(", ")}
@@ -253,6 +254,40 @@ export function ReportView({ id }: { id: string }) {
       {testCalls.length > 0 && <TestCalls calls={testCalls} />}
 
       <CallDialog open={callOpen} candidate={detail} onClose={() => setCallOpen(false)} onPlaced={() => { void load(); void refresh(); }} />
+    </div>
+  );
+}
+
+function Signals({ e }: { e: NonNullable<CandidateDetail["enrichment"]> }) {
+  const gh = e.github;
+  const li = e.linkedin;
+  const github = gh ? [
+    gh.public_repos != null && `${gh.public_repos} public repos`,
+    gh.followers != null && `${gh.followers} followers`,
+    gh.has_bio && "Bio on profile",
+  ].filter(Boolean) as string[] : [];
+  const linkedin = li ? [
+    li.current_role, li.headline,
+    li.years_experience != null && `${li.years_experience} years of experience`,
+    li.education_present && "Education listed",
+  ].filter(Boolean) as string[] : [];
+  if (!github.length && !linkedin.length) return null;
+  return (
+    <div className="mt-4 space-y-3 border-t border-line pt-3">
+      {github.length > 0 && <SignalGroup title="GitHub" items={github} />}
+      {linkedin.length > 0 && <SignalGroup title="LinkedIn" items={linkedin} />}
+      <p className="t-small text-ink-3">Public profile data. Unverified.</p>
+    </div>
+  );
+}
+
+function SignalGroup({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div>
+      <div className="t-label mb-1.5 text-ink-3">{title}</div>
+      <ul className="space-y-1">
+        {items.map((i) => <li key={i} className="t-small text-ink-2">{i}</li>)}
+      </ul>
     </div>
   );
 }
