@@ -9,7 +9,7 @@ export function ModeBanner() {
   if (flags.liveCalls && !flags.demo) return null;
   const text = flags.demo
     ? "Demo mode is on. Calls are simulated with made-up applicant details."
-    : `Test mode is on. Calls ring ${testPhoneMasked ?? "your test phone"} with made-up applicant details, never a real applicant.`;
+    : `Test mode is on. Test calls ring ${testPhoneMasked ?? "the team test phone"}, never an applicant. The agent still gets the selected applicant's details.`;
   return (
     <div role="status" className="t-small mb-6 flex items-center gap-2.5 rounded-lg bg-accent-soft px-4 py-2.5 text-ink">
       <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />

@@ -42,6 +42,8 @@ function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose
 
   const live = mode === "live";
   const testTarget = settings?.testPhoneMasked;
+  const demo = settings?.flags.demo ?? false;
+  const testReady = !!settings && (demo || !!testTarget);
 
   async function place() {
     setPhase({ kind: "placing" });
@@ -103,8 +105,15 @@ function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose
         <div className="mt-4 flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
           <Phone className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
           <div>
-            <div className="t-body-m">{testTarget ? `Rings your phone: ${testTarget}` : "Simulated call, no phone rings"}</div>
-            <div className="t-small mt-0.5 text-ink-3">{testTarget ? "The applicant is never contacted." : "Demo mode records a fake call."}</div>
+            <div className="t-body-m">
+              {!settings ? "Checking settings" : demo ? "Simulated call, no phone rings" : testTarget ? `Rings your phone: ${testTarget}` : "No test phone configured"}
+            </div>
+            <div className="t-small mt-0.5 text-ink-3">
+              {!settings ? "Place call unlocks once settings load."
+                : demo ? "Demo mode records a fake call."
+                : testTarget ? "The applicant is never contacted. The agent still gets this applicant's details."
+                : "Set TEST_PHONE_NUMBER on the server to place test calls."}
+            </div>
           </div>
         </div>
       )}
@@ -132,7 +141,7 @@ function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose
 
       <div className="mt-5 flex items-center justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" onClick={place} loading={phase.kind === "placing"} disabled={live && !confirm}>
+        <Button variant="primary" onClick={place} loading={phase.kind === "placing"} disabled={(live && !confirm) || (!live && !testReady) || (live && !liveAllowed)}>
           {live ? "Place live call" : "Place test call"}
         </Button>
       </div>

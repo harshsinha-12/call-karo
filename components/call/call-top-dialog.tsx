@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Candidate } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { isToCall } from "@/lib/ui/candidates";
@@ -16,31 +16,43 @@ import { useToast } from "@/components/ui/toast";
 type Result = { state: "queued" } | { state: "failed"; message: string };
 
 export function CallTopDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [running, setRunning] = useState(false);
+  // Dismissal is blocked while calls are going out, so nothing is sent after the user thinks they cancelled.
   return (
-    <Dialog open={open} onClose={onClose} title="Call top 3" description="Places one call per applicant, highest priority first.">
-      <Body onClose={onClose} />
+    <Dialog open={open} onClose={onClose} dismissible={!running} title="Call top 3" description="Places one call per applicant, highest priority first.">
+      <Body onClose={onClose} onRunning={setRunning} />
     </Dialog>
   );
 }
 
-function Body({ onClose }: { onClose: () => void }) {
+function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: boolean) => void }) {
   const { candidates, settings, refresh } = useData();
   const toast = useToast();
   const [mode, setMode] = useState<"test" | "live">("test");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Record<string, Result>>({});
+  const [batch, setBatch] = useState<Candidate[] | null>(null);
+  const cancelled = useRef(false);
+  useEffect(() => { cancelled.current = false; return () => { cancelled.current = true; }; }, []);
   const live = mode === "live";
   const liveAllowed = settings?.flags.liveCalls ?? false;
+  const testReady = !!settings && (settings.flags.demo || !!settings.testPhoneMasked);
 
-  const top: Candidate[] = useMemo(() => (candidates ?? []).filter(isToCall)
+  const eligible: Candidate[] = useMemo(() => (candidates ?? []).filter(isToCall)
     .sort((a, b) => (b.priority?.score ?? -1) - (a.priority?.score ?? -1) || Date.parse(a.created_at) - Date.parse(b.created_at))
     .slice(0, 3), [candidates]);
-  const done = Object.keys(results).length === top.length && top.length > 0;
+  // Once started, the confirmed list is fixed until the dialog closes, even though refresh() reshuffles the candidates.
+  const top = batch ?? eligible;
+  const done = batch !== null && batch.every((c) => results[c.id]);
 
   async function run() {
+    const fixed = eligible;
+    setBatch(fixed);
     setBusy(true);
-    for (const c of top) {
+    onRunning(true);
+    for (const c of fixed) {
+      if (cancelled.current) break;
       try {
         await api.placeCall(c.id, live ? { mode, confirm: true } : { mode });
         setResults((r) => ({ ...r, [c.id]: { state: "queued" } }));
@@ -49,6 +61,8 @@ function Body({ onClose }: { onClose: () => void }) {
       }
     }
     setBusy(false);
+    onRunning(false);
+    setConfirm(false);
     await refresh();
     toast("info", "Calls placed. Reports appear as calls end.");
   }
@@ -56,10 +70,14 @@ function Body({ onClose }: { onClose: () => void }) {
   if (!top.length) return <p className="t-body text-ink-3">Nobody is waiting for a call.</p>;
   return (
     <div>
-      <SegmentedControl label="Call mode" value={mode} onChange={(m) => { setMode(m); setConfirm(false); }}
+      <SegmentedControl label="Call mode" value={mode} onChange={(m) => { if (!busy && !batch) { setMode(m); setConfirm(false); } }}
         options={[{ value: "test", label: "Test calls" }, { value: "live", label: "Live calls", disabled: !liveAllowed }]} />
       <p className="t-small mt-2 text-ink-3">
-        {live ? "These are real calls to real people." : settings?.testPhoneMasked ? `All three ring ${settings.testPhoneMasked}.` : "Simulated in demo mode."}
+        {live ? "These are real calls to real people."
+          : !settings ? "Checking settings."
+          : settings.flags.demo ? "Simulated in demo mode."
+          : settings.testPhoneMasked ? `All ring ${settings.testPhoneMasked} and send each applicant's details to the agent.`
+          : "No test phone is configured on the server."}
       </p>
       <ul className="mt-4 overflow-hidden rounded-xl border border-line">
         {top.map((c) => {
@@ -86,9 +104,9 @@ function Body({ onClose }: { onClose: () => void }) {
         </div>
       )}
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>{done ? "Close" : "Cancel"}</Button>
+        {!busy && <Button variant="ghost" onClick={onClose}>{done ? "Close" : "Cancel"}</Button>}
         {!done && (
-          <Button variant="primary" onClick={run} loading={busy} disabled={live && !confirm}>
+          <Button variant="primary" onClick={run} loading={busy} disabled={(live && !confirm) || (!live && !testReady) || (live && !liveAllowed)}>
             {live ? `Place ${top.length} live calls` : `Place ${top.length} test calls`}
           </Button>
         )}
