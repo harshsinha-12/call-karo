@@ -24,7 +24,7 @@ export function CandidatesView() {
   const [callFor, setCallFor] = useState<Candidate | null>(null);
 
   const judge = settings?.flags.judge ?? false;
-  const enrichment = settings?.flags.enrichment ?? false;
+  const enrichment = !!settings && (settings.flags.enrichment || settings.flags.demo);
   const sort: Sort = sortChoice ?? (enrichment ? "priority" : "recent");
 
   const all = useMemo(() => candidates ?? [], [candidates]);

@@ -76,7 +76,7 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <Link href={`/dashboard/candidates/${c.id}`} className="t-body-m block truncate hover:underline">{c.name ?? "Unnamed applicant"}</Link>
-                  {test && !isTestView && <TestChip className="!px-2 !py-0 text-[11px] leading-[16px]" />}
+                  {test && !isTestView && !testOnly && <TestChip className="!px-2 !py-0 text-[11px] leading-[16px]" />}
                 </div>
                 <div className="t-small truncate text-ink-3">
                   {missingCollege && <><span className="text-warn">College not on file</span>{(c.graduation_year || c.city) && " · "}</>}

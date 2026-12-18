@@ -64,10 +64,11 @@ export function ReportView({ id }: { id: string }) {
   const pc = call?.post_call ?? null;
   const judge = flags?.judge ? call?.judge ?? null : null;
   const verdict = pc?.recommendation ? VERDICT[pc.recommendation] : null;
-  const priority = flags?.enrichment ? detail.priority : null;
+  const showPriority = !!flags && (flags.enrichment || flags.demo);
+  const priority = showPriority ? detail.priority : null;
   const evidenceRows = judge?.evidence.length
-    ? judge.evidence.map((e) => ({ title: e.question, quote: e.quote, note: e.assessment }))
-    : (pc?.evidence ?? []).map((e) => ({ title: e, quote: null, note: null }));
+    ? judge.evidence.map((e) => ({ title: e.question, quote: e.quote, note: e.assessment, a: e.agent_score ?? null, j: e.judge_score ?? null }))
+    : (pc?.evidence ?? []).map((e) => ({ title: e, quote: null, note: null, a: null as number | null, j: null as number | null }));
 
   async function rerun() {
     if (!call) return;
@@ -160,17 +161,25 @@ export function ReportView({ id }: { id: string }) {
                 <CardLabel>Technical evidence</CardLabel>
                 {pc?.technical_score != null && (
                   <span className="t-label text-ink-3">
-                    Agent {pc.technical_score}/5{judge && <> · Judge {judge.technical_score}/5</>}
+                    Agent{judge && <> · Judge</>}
                   </span>
                 )}
               </div>
               {evidenceRows.length ? (
                 <ul className="mt-4 border-t border-line">
                   {evidenceRows.map((r, i) => (
-                    <li key={i} className="border-b border-line py-4 last:border-0 last:pb-0">
-                      <div className="t-body-m">{r.title}</div>
-                      {r.quote && <p className="t-small mt-1 text-ink-2">“{r.quote}”</p>}
-                      {r.note && <p className="t-small mt-1 text-ink-3">{r.note}</p>}
+                    <li key={i} className="flex items-start justify-between gap-6 border-b border-line py-4 last:border-0 last:pb-0">
+                      <div className="min-w-0">
+                        <div className="t-body-m">{r.title}</div>
+                        {r.quote && <p className="t-small mt-1 text-ink-2">“{r.quote}”</p>}
+                        {r.note && <p className="t-small mt-1 text-ink-3">{r.note}</p>}
+                      </div>
+                      {(r.a != null || r.j != null) && (
+                        <div className="t-mono flex shrink-0 items-center gap-3 tabular-nums" aria-label={`Agent ${r.a ?? "none"} of 5, judge ${r.j ?? "none"} of 5`}>
+                          <span>{r.a ?? "-"} / 5</span>
+                          <span className={r.a != null && r.j != null && Math.abs(r.a - r.j) >= 2 ? "text-warn" : "text-ink-3"}>{r.j ?? "-"} / 5</span>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -215,7 +224,7 @@ export function ReportView({ id }: { id: string }) {
               <p className="t-small mt-3 text-ink-3">{when(call.created_at)} IST</p>
             </Card>
 
-            {flags?.enrichment && (
+            {showPriority && (
               <Card className="p-6">
                 <div className="flex items-center justify-between">
                   <CardLabel>Call priority</CardLabel>
@@ -228,11 +237,24 @@ export function ReportView({ id }: { id: string }) {
                       <span className="t-mono text-ink-3">/ 100</span>
                     </div>
                     <ul className="mt-4 space-y-2.5">
-                      {priority.reasons.map((r) => (
+                      {priority.reasons.slice(0, 4).map((r) => (
                         <li key={r} className="t-small flex items-center gap-2.5 text-ink-2"><span className="size-1.5 shrink-0 rounded-full bg-good" />{r}</li>
                       ))}
                     </ul>
-                    {detail.enrichment && <Signals e={detail.enrichment} />}
+                    {priority.reasons.length > 4 && (
+                      <details className="group mt-2.5">
+                        <summary className="t-small-m cursor-pointer list-none text-ink-3 hover:text-ink [&::-webkit-details-marker]:hidden">
+                          <span className="group-open:hidden">Show {priority.reasons.length - 4} more</span><span className="hidden group-open:inline">Show less</span>
+                        </summary>
+                        <ul className="mt-2.5 space-y-2.5">
+                          {priority.reasons.slice(4).map((r) => (
+                            <li key={r} className="t-small flex items-center gap-2.5 text-ink-2"><span className="size-1.5 shrink-0 rounded-full bg-good" />{r}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                    {detail.enrichment && !priority.reasons.length && <Signals e={detail.enrichment} />}
+                    <p className="t-small mt-3 text-ink-3">Public profile data. Unverified.</p>
                     {detail.enrichment && (detail.enrichment.suggested.college || detail.enrichment.suggested.city) && (
                       <p className="t-small mt-4 border-t border-line pt-3 text-ink-3">
                         Suggested from profile: {[detail.enrichment.suggested.college?.value, detail.enrichment.suggested.city?.value].filter(Boolean).join(", ")}

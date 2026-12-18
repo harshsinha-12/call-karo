@@ -44,21 +44,26 @@ Light, minimal dashboard built with Next.js, Tailwind CSS v4 and Geist. It talks
 
 ```sh
 npm ci
-DEMO_MODE=true npm run dev   # http://localhost:3000
+DEMO_MODE=true npm run dev   # http://localhost:3000 (landing), /dashboard for the app
 ```
 
 | Route | Screen |
 | --- | --- |
-| `/` | Candidates: stats, filters, search, sort, ranked table, Add applicant, Call top 3 |
-| `/candidates/[id]` | Report: summary, recording player, evidence, scores, confirmed details, call priority |
-| `/calls` | Every call, newest first |
-| `/settings` | Read-only agent name, feature flags, masked test phone, webhook URL |
+| `/` | Public landing page |
+| `/dashboard` | Candidates: stats, filters, search, sort, ranked table, Add applicant, Call top 3 |
+| `/dashboard/candidates/[id]` | Report: summary, recording player, evidence, scores, confirmed details, call priority |
+| `/dashboard/calls` | Every call, newest first |
+| `/dashboard/settings` | Read-only agent name, feature flags, masked test phone, webhook URL |
 
-Judge columns, Re-run judge and the priority card appear only when `JUDGE_ENABLED` and `ENRICHMENT_ENABLED` are on. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. In demo mode the seed has no judge, priority or recordings, so those parts stay hidden. The screenshots below were taken against sample judge and priority data.
+Judge columns, Re-run judge and the priority card appear only when `JUDGE_ENABLED` and `ENRICHMENT_ENABLED` are on. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. In demo mode the seed has no judge, priority or recordings, so those parts stay hidden. The screenshots below come from the demo seed with `JUDGE_ENABLED=true ALLOW_DEMO_JUDGE=true DASHBOARD_PASSWORD=<any>`.
 
-| Candidates | Report | Place call |
-| --- | --- | --- |
-| ![Candidates](docs/screenshots/candidates.png) | ![Report](docs/screenshots/report.png) | ![Place call](docs/screenshots/place-call.png) |
+| Landing | Candidates |
+| --- | --- |
+| ![Landing](docs/screenshots/landing.png) | ![Candidates](docs/screenshots/candidates.png) |
+
+| Report | Place call |
+| --- | --- |
+| ![Report](docs/screenshots/report.png) | ![Place call](docs/screenshots/place-call.png) |
 
 Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, Meter, StatCard, Dialog, SegmentedControl, Toggle, Toast), `components/{candidates,report,call,calls,settings}` hold the screens, and `lib/ui` holds the typed API client and list logic.
 
