@@ -29,7 +29,7 @@ async function request<S extends z.ZodType>(url: string, schema: S, init?: Reque
 
 export const api = {
   settings: () => request("/api/settings", settingsSchema),
-  candidates: () => request("/api/candidates", z.array(candidateSchema)),
+  candidates: () => request("/api/candidates?includeTest=true", z.array(candidateSchema)),
   candidate: (id: string) => request(`/api/candidates/${id}`, candidateDetailSchema),
   createCandidate: (input: CreateCandidateRequest) =>
     request("/api/candidates", candidateSchema, { method: "POST", body: JSON.stringify(input) }),

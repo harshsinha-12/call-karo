@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Phone, SlidersHorizontal, Users } from "lucide-react";
+import { liveCall } from "@/lib/ui/candidates";
 import { useData } from "./data-provider";
 import { Avatar } from "./ui/avatar";
 import { cn } from "./ui/cn";
@@ -18,7 +19,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { candidates } = useData();
   const counts: Record<string, number | undefined> = {
     "/dashboard": candidates?.length,
-    "/dashboard/calls": candidates?.filter((c) => c.latestCall).length,
+    "/dashboard/calls": candidates?.filter((c) => liveCall(c)).length,
   };
   const active = (href: string) => (href === "/dashboard" ? path === "/dashboard" || path.startsWith("/dashboard/candidates") : path.startsWith(href));
 

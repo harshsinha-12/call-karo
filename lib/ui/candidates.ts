@@ -1,30 +1,46 @@
 import type { Candidate } from "@/lib/contract";
 
-export type Filter = "all" | "to_call" | "interviewed" | "review";
+export type Filter = "all" | "to_call" | "interviewed" | "review" | "test";
+type LatestCall = NonNullable<Candidate["latestCall"]>;
 export type Sort = "priority" | "score" | "recent";
+
+/** latestCall can fall back to a test call, so live and test are always derived explicitly. */
+export function liveCall(c: Candidate): LatestCall | null {
+  if (c.latestLiveCall !== undefined) return c.latestLiveCall;
+  return c.latestCall && c.latestCall.mode !== "test" ? c.latestCall : null;
+}
+export function testCall(c: Candidate): LatestCall | null {
+  if (c.latestTestCall !== undefined) return c.latestTestCall;
+  return c.latestCall?.mode === "test" ? c.latestCall : null;
+}
+export const hasTest = (c: Candidate) => testCall(c) !== null;
 
 const REDIAL = new Set(["callback_requested", "no_response", "dropped", "partial"]);
 
-export const isInterviewed = (c: Candidate) => c.latestCall?.outcome === "completed";
-export const needsReview = (c: Candidate) => c.latestCall?.needs_review === true;
-export const isToCall = (c: Candidate) =>
-  !c.latestCall || (c.latestCall.outcome != null && REDIAL.has(c.latestCall.outcome)) || c.latestCall.status === "failed";
+export const isInterviewed = (c: Candidate) => liveCall(c)?.outcome === "completed";
+export const needsReview = (c: Candidate) => liveCall(c)?.needs_review === true;
+export const isToCall = (c: Candidate) => {
+  const lc = liveCall(c);
+  return !lc || (lc.outcome != null && REDIAL.has(lc.outcome)) || lc.status === "failed";
+};
 
 export type RowAction = "call" | "report" | "review" | "edit";
 export function rowAction(c: Candidate): RowAction {
-  if (!c.latestCall) return "call";
+  const lc = liveCall(c);
+  if (!lc) return "call";
   if (needsReview(c)) return "review";
-  if (c.latestCall.outcome === "wrong_number") return "edit";
+  if (lc.outcome === "wrong_number") return "edit";
   if (isToCall(c)) return "call";
   return "report";
 }
 
 export function applyFilters(list: Candidate[], filter: Filter, query: string, sort: Sort) {
   const q = query.trim().toLowerCase();
-  const score = (c: Candidate) => c.latestCall?.judge_score ?? c.latestCall?.technical_score ?? -1;
-  const recent = (c: Candidate) => Date.parse(c.latestCall?.created_at ?? c.created_at);
+  const shown = (c: Candidate) => (filter === "test" ? testCall(c) : liveCall(c));
+  const score = (c: Candidate) => shown(c)?.judge_score ?? shown(c)?.technical_score ?? -1;
+  const recent = (c: Candidate) => Date.parse(shown(c)?.created_at ?? c.created_at);
   return list
-    .filter((c) => filter === "all" || (filter === "to_call" ? isToCall(c) : filter === "interviewed" ? isInterviewed(c) : needsReview(c)))
+    .filter((c) => filter === "all" || (filter === "to_call" ? isToCall(c) : filter === "interviewed" ? isInterviewed(c) : filter === "test" ? hasTest(c) : needsReview(c)))
     .filter((c) => !q || `${c.name ?? ""} ${c.college ?? ""} ${c.city ?? ""}`.toLowerCase().includes(q))
     .sort((a, b) => {
       const key = sort === "priority" ? (c: Candidate) => c.priority?.score ?? -1 : sort === "score" ? score : recent;

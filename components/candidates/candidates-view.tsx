@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/components/ui/cn";
-import { applyFilters, isInterviewed, isToCall, needsReview, type Filter, type Sort } from "@/lib/ui/candidates";
+import { applyFilters, hasTest, isInterviewed, liveCall, isToCall, needsReview, type Filter, type Sort } from "@/lib/ui/candidates";
 import { ModeBanner } from "@/components/mode-banner";
 import type { Candidate } from "@/lib/contract";
 import { AddApplicantDialog } from "./add-applicant-dialog";
@@ -30,15 +30,16 @@ export function CandidatesView() {
   const all = useMemo(() => candidates ?? [], [candidates]);
   const counts = useMemo(() => ({
     all: all.length, to_call: all.filter(isToCall).length,
-    interviewed: all.filter(isInterviewed).length, review: all.filter(needsReview).length,
+    interviewed: all.filter(isInterviewed).length, review: all.filter(needsReview).length, test: all.filter(hasTest).length,
   }), [all]);
   const rows = useMemo(() => applyFilters(all, filter, query, sort), [all, filter, query, sort]);
-  const shortlisted = all.filter((c) => c.latestCall?.recommendation === "shortlist").length;
+  const shortlisted = all.filter((c) => liveCall(c)?.recommendation === "shortlist").length;
   const pct = all.length ? Math.round((counts.interviewed / all.length) * 100) : 0;
 
   const filters: { id: Filter; label: string }[] = [
     { id: "all", label: "All" }, { id: "to_call", label: "To call" }, { id: "interviewed", label: "Interviewed" },
     ...(judge ? [{ id: "review" as Filter, label: "Needs review" }] : []),
+    ...(counts.test ? [{ id: "test" as Filter, label: "Test calls" }] : []),
   ];
 
   return (
@@ -73,7 +74,8 @@ export function CandidatesView() {
             return (
               <button key={id} type="button" aria-pressed={on} onClick={() => setFilter(id)}
                 className={cn("t-small-m flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 transition-colors",
-                  on ? "bg-ink text-white" : "text-ink-2 hover:bg-sunken")}>
+                  id === "test" && "border border-dashed border-accent",
+                  on ? (id === "test" ? "bg-accent text-white" : "bg-ink text-white") : id === "test" ? "bg-accent-soft text-accent" : "text-ink-2 hover:bg-sunken")}>
                 {label}
                 <span className={cn("font-normal", on ? "text-white/70" : "text-ink-3")}>{candidates ? counts[id] : ""}</span>
               </button>
@@ -102,7 +104,7 @@ export function CandidatesView() {
 
       <div className="mt-4">
         <CandidateTable rows={rows} loading={!candidates && !error} error={error} onRetry={refresh}
-          onCall={setCallFor} showPriority={enrichment} showJudge={judge} hasFilter={filter !== "all" || query.trim() !== ""}
+          onCall={setCallFor} showPriority={enrichment} showJudge={judge} view={filter === "test" ? "test" : "live"} hasFilter={filter !== "all" || query.trim() !== ""}
           onClear={() => { setFilter("all"); setQuery(""); }} />
       </div>
       <AddApplicantDialog open={adding} onClose={() => setAdding(false)} />

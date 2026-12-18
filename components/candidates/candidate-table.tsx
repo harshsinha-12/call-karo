@@ -3,18 +3,18 @@ import Link from "next/link";
 import type { Candidate } from "@/lib/contract";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
+import { Chip, TestChip } from "@/components/ui/chip";
 import { MiniBar } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OUTCOME, VERDICT, sub } from "@/lib/ui/format";
-import { rowAction, type RowAction } from "@/lib/ui/candidates";
+import { liveCall, rowAction, testCall, type RowAction } from "@/lib/ui/candidates";
 
 const ACTION_LABEL: Record<RowAction, string> = { call: "Call", report: "Report", review: "Review", edit: "Edit" };
 
 type Props = {
   rows: Candidate[]; loading: boolean; error: string | null; onRetry: () => void;
   showPriority: boolean; showJudge: boolean; hasFilter: boolean; onClear: () => void;
-  onCall?: (c: Candidate) => void;
+  onCall?: (c: Candidate) => void; view?: "live" | "test";
 };
 
 function columns(showPriority: boolean, showJudge: boolean) {
@@ -23,7 +23,7 @@ function columns(showPriority: boolean, showJudge: boolean) {
   return { template: cols.map(([t]) => t).join(" "), min: cols.reduce((n, [, w]) => n + w + 16, 40 - 16) };
 }
 
-export function CandidateTable({ rows, loading, error, onRetry, showPriority, showJudge, hasFilter, onClear, onCall }: Props) {
+export function CandidateTable({ rows, loading, error, onRetry, showPriority, showJudge, hasFilter, onClear, onCall, view = "live" }: Props) {
   const { template: cols, min } = columns(showPriority, showJudge);
   const head = ["Candidate", showPriority && "Priority", "Call result", "Agent", showJudge && "Judge", "Verdict", ""].filter((h) => h !== false);
 
@@ -56,19 +56,28 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
       )}
 
       {!loading && !error && rows.map((c) => {
-        const action = rowAction(c);
-        const lc = c.latestCall;
+        const isTestView = view === "test";
+        const test = testCall(c);
+        // A test result only stands in for the live columns as a tinted, labelled cell. It never fills scores or verdicts.
+        const lc = isTestView ? test : liveCall(c);
+        const testOnly = !isTestView && !lc && !!test;
+        const action = isTestView ? "report" : rowAction(c);
+        const tinted = isTestView || testOnly;
+        const tintCall = isTestView ? test : testOnly ? test : null;
         const outcome = lc?.outcome ? OUTCOME[lc.outcome] : null;
         const verdict = lc?.recommendation ? VERDICT[lc.recommendation] : null;
         const missingCollege = !c.college;
         const differs = lc?.needs_review;
         return (
           <div role="row" key={c.id} style={{ gridTemplateColumns: cols }}
-            className="group grid items-center gap-4 border-b border-line px-5 py-3 transition-colors last:border-0 hover:bg-[#fcfcfb] max-md:!grid-cols-[1fr_auto]">
+            className={`group grid items-center gap-4 border-b border-line px-5 py-3 transition-colors last:border-0 max-md:!grid-cols-[1fr_auto] ${isTestView ? "bg-accent-soft/25 hover:bg-accent-soft/40" : "hover:bg-[#fcfcfb]"}`}>
             <div role="cell" className="flex min-w-0 items-center gap-3">
               <Avatar name={c.name} />
               <div className="min-w-0">
-                <Link href={`/dashboard/candidates/${c.id}`} className="t-body-m block truncate hover:underline">{c.name ?? "Unnamed applicant"}</Link>
+                <div className="flex items-center gap-2">
+                  <Link href={`/dashboard/candidates/${c.id}`} className="t-body-m block truncate hover:underline">{c.name ?? "Unnamed applicant"}</Link>
+                  {test && !isTestView && <TestChip className="!px-2 !py-0 text-[11px] leading-[16px]" />}
+                </div>
                 <div className="t-small truncate text-ink-3">
                   {missingCollege && <><span className="text-warn">College not on file</span>{(c.graduation_year || c.city) && " · "}</>}
                   {missingCollege
@@ -83,7 +92,12 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
               </div>
             )}
             <div role="cell" className="hidden md:block">
-              {outcome
+              {tinted ? (
+                <span className="inline-flex items-center gap-2 rounded-lg bg-accent-soft px-2 py-1">
+                  <TestChip className="bg-surface !py-0 text-[11px] leading-[16px]" />
+                  <span className="t-small-m text-ink">{tintCall?.outcome ? OUTCOME[tintCall.outcome]?.label : tintCall?.status === "failed" ? "Failed" : "Calling"}</span>
+                </span>
+              ) : outcome
                 ? <Chip tone={outcome.tone}>{lc?.outcome === "callback_requested" ? "Callback" : outcome.label}</Chip>
                 : lc ? <Chip>{lc.status === "failed" ? "Failed" : "Calling"}</Chip> : <Chip>Not called</Chip>}
             </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Candidate } from "@/lib/contract";
-import { applyFilters, rowAction } from "@/lib/ui/candidates";
+import { applyFilters, liveCall, rowAction, testCall } from "@/lib/ui/candidates";
 import { clock, duration, maskPhone, sub } from "@/lib/ui/format";
 import { initials } from "@/components/ui/avatar";
 
@@ -63,5 +63,22 @@ describe("formatters", () => {
   it("derives initials", () => {
     expect(initials("Aarav Sample Mehta")).toBe("AM");
     expect(initials(null)).toBe("?");
+  });
+});
+
+describe("test call separation", () => {
+  const call = (mode: "test" | "live") => ({ id: `c-${mode}`, mode, status: "ended" as const, created_at: "2026-01-02T00:00:00.000Z",
+    outcome: "completed" as const, technical_score: 5, judge_score: 5, recommendation: "shortlist" as const, needs_review: false });
+  it("never treats a test fallback in latestCall as a live call", () => {
+    const c: Candidate = { ...base, latestCall: call("test"), latestLiveCall: null, latestTestCall: call("test") };
+    expect(liveCall(c)).toBeNull();
+    expect(testCall(c)?.mode).toBe("test");
+    expect(rowAction(c)).toBe("call");
+    expect(applyFilters([c], "interviewed", "", "recent")).toHaveLength(0);
+    expect(applyFilters([c], "test", "", "recent")).toHaveLength(1);
+  });
+  it("falls back to latestCall.mode for older responses", () => {
+    expect(liveCall({ ...base, latestCall: call("live") })?.mode).toBe("live");
+    expect(testCall({ ...base, latestCall: call("live") })).toBeNull();
   });
 });
