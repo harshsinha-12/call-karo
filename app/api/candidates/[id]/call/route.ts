@@ -27,7 +27,7 @@ export function POST(request: Request, context: { params: Promise<{ id: string }
       testNumber: mode === "test" && destination.success ? destination.data : null,
     });
     if (reservation.kind === "candidate_phone_changed") {
-      throw new HttpError(409, "candidate_phone_changed", "The applicant phone changed. Refresh and confirm the call again.");
+      throw new HttpError(409, "phone_changed", "The applicant phone changed. Refresh and confirm the call again.");
     }
     if (reservation.kind === "test_destination_conflict") {
       throw new HttpError(403, "test_destination_conflict", "The test destination must be separate from the applicant number.");
