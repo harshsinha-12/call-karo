@@ -7,7 +7,7 @@ import { Chip, TestChip } from "@/components/ui/chip";
 import { MiniBar } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OUTCOME, VERDICT, sub } from "@/lib/ui/format";
-import { liveCall, rowAction, testCall, type RowAction } from "@/lib/ui/candidates";
+import { liveCall, noOutcomeLabel, rowAction, testCall, type RowAction } from "@/lib/ui/candidates";
 
 const ACTION_LABEL: Record<RowAction, string> = { call: "Call", report: "Report", review: "Review", edit: "Edit" };
 
@@ -95,11 +95,11 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
               {tinted ? (
                 <span className="inline-flex items-center gap-2 rounded-lg bg-accent-soft px-2 py-1">
                   <TestChip className="bg-surface !py-0 text-[11px] leading-[16px]" />
-                  <span className="t-small-m text-ink">{tintCall?.outcome ? OUTCOME[tintCall.outcome]?.label : tintCall?.status === "failed" ? "Failed" : "Calling"}</span>
+                  <span className="t-small-m text-ink">{tintCall?.outcome ? OUTCOME[tintCall.outcome]?.label : noOutcomeLabel(tintCall ?? { status: "queued", outcome: null })}</span>
                 </span>
               ) : outcome
                 ? <Chip tone={outcome.tone}>{lc?.outcome === "callback_requested" ? "Callback" : outcome.label}</Chip>
-                : lc ? <Chip>{lc.status === "failed" ? "Failed" : "Calling"}</Chip> : <Chip>Not called</Chip>}
+                : lc ? <Chip>{noOutcomeLabel(lc)}</Chip> : <Chip>Not called</Chip>}
             </div>
             <div role="cell" className="t-body hidden tabular-nums md:block">{lc?.technical_score != null ? `${lc.technical_score} / 5` : <Dash />}</div>
             {showJudge && (

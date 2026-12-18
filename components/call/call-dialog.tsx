@@ -6,6 +6,7 @@ import type { Candidate, CandidateDetail } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { maskPhone } from "@/lib/ui/format";
 import { keepKeyAfter, newDialKey, PHONE_CHANGED } from "@/lib/ui/batch";
+import { reusedFinishedCall, REUSED_MESSAGE } from "@/lib/ui/candidates";
 import { useData } from "@/components/data-provider";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -38,7 +39,10 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
   const toast = useToast();
   const liveAllowed = settings?.flags.liveCalls ?? false;
   const [mode, setMode] = useState<"test" | "live">("test");
-  const [confirm, setConfirm] = useState(false);
+  // The confirmation is bound to the number shown when it was given. If the number changes, it no longer counts.
+  const [confirmedPhone, setConfirmedPhone] = useState<string | null>(null);
+  const confirm = confirmedPhone !== null && confirmedPhone === candidate.phone;
+  const setConfirm = (v: boolean) => setConfirmedPhone(v ? candidate.phone : null);
   const [phase, setPhase] = useState<Phase>({ kind: "form" });
   const [error, setError] = useState<string | null>(null);
   const placed = useRef(onPlaced);
@@ -56,6 +60,14 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
       dialKey.current ??= newDialKey();
       const res = await api.placeCall(candidate.id, live ? { mode, confirm: true } : { mode }, dialKey.current);
       dialKey.current = null;
+      if (reusedFinishedCall(res.status)) {
+        // The server returned an earlier finished call. Nothing new was dialed.
+        placed.current?.();
+        setError(REUSED_MESSAGE);
+        toast("info", REUSED_MESSAGE);
+        setPhase({ kind: "form" });
+        return;
+      }
       toast("success", live ? "Live call placed." : "Test call placed.");
       placed.current?.();
       setPhase({ kind: "placed", callId: res.callId, status: res.status, waited: false });

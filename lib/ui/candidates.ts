@@ -47,3 +47,25 @@ export function applyFilters(list: Candidate[], filter: Filter, query: string, s
       return key(b) - key(a) || recent(b) - recent(a) || a.id.localeCompare(b.id);
     });
 }
+
+type Summary = Pick<LatestCall, "status" | "outcome">;
+/** Only queued or pending calls are in flight. An ended call with no outcome is finished with nothing extracted. */
+export const isInFlight = (c: { status: LatestCall["status"] } | null | undefined) => c?.status === "pending" || c?.status === "queued";
+/** Label for a call that has no classified outcome. */
+export function noOutcomeLabel(c: Summary): string {
+  return c.status === "failed" ? "Failed" : c.status === "ended" ? "Ended - no result" : "Calling";
+}
+
+export const POLL_MAX_MS = 10 * 60_000;
+/** Poll only for calls that can still finish by webhook: not demo (simulated), and not stale. */
+export function shouldPoll(calls: ({ status: LatestCall["status"]; created_at: string } | null | undefined)[], demo: boolean, now = Date.now()) {
+  if (demo) return false;
+  return calls.some((c) => c && isInFlight(c) && now - Date.parse(c.created_at) < POLL_MAX_MS);
+}
+
+/** Stable signature of the applicants a confirmation covers. */
+export const batchSignature = (list: readonly Pick<Candidate, "id" | "phone">[]) => list.map((c) => `${c.id}:${c.phone}`).join("|");
+
+/** A POST that returns an already finished call reused an earlier call. No new call was placed. */
+export const reusedFinishedCall = (status: string) => status === "ended" || status === "failed";
+export const REUSED_MESSAGE = "The last call for this applicant just ended, so no new call was placed. Try again in a minute.";

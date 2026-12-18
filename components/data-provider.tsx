@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Candidate, SettingsResponse } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
+import { shouldPoll } from "@/lib/ui/candidates";
 
 type State = {
   settings: SettingsResponse | null;
@@ -45,12 +46,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [refresh, loadSettings]);
 
   // Calls can finish while the user is elsewhere, so keep summaries fresh.
-  const inFlight = candidates?.some((c) => [c.latestCall, c.latestLiveCall, c.latestTestCall].some((l) => l && (l.status === "pending" || l.status === "queued"))) ?? false;
+  // Simulated demo calls never finish by webhook, and records stuck pending are not worth polling forever.
+  // Focus and manual refresh still work. Re-evaluated every tick so a stale record ends the polling.
+  const demo = settings?.flags.demo ?? false;
+  const pollable = candidates?.some((c) => shouldPoll([c.latestCall, c.latestLiveCall, c.latestTestCall], demo)) ?? false;
   useEffect(() => {
-    if (!inFlight) return;
+    if (!pollable) return;
     const t = setInterval(() => void refresh(), 5000);
     return () => clearInterval(t);
-  }, [inFlight, refresh]);
+  }, [pollable, refresh]);
+  // A record can go stale without any data changing, so re-check on a slow clock too.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!pollable) return;
+    const t = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, [pollable]);
   useEffect(() => {
     const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
     document.addEventListener("visibilitychange", onVisible);

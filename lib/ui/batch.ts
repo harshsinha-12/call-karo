@@ -1,3 +1,4 @@
+import { reusedFinishedCall, REUSED_MESSAGE } from "@/lib/ui/candidates";
 import type { CallRequest, Candidate, UpdateCandidateRequest } from "@/lib/contract";
 
 export type BatchResult = { state: "queued" } | { state: "failed"; message: string; code?: string };
@@ -25,14 +26,24 @@ export async function runBatch(
   mode: "test" | "live",
   cancelled: () => boolean,
   onResult?: (id: string, r: BatchResult) => void,
+  /** Runs right before each dial. Return a message to stop the batch without dialing (for example, the applicant changed). */
+  guard?: (id: string) => string | null,
 ): Promise<Record<string, BatchResult>> {
   const out: Record<string, BatchResult> = {};
   for (const { id } of batch) {
     if (cancelled()) break;
+    const blocked = guard?.(id);
+    if (blocked) {
+      const r: BatchResult = { state: "failed", code: "phone_changed", message: blocked };
+      out[id] = r;
+      onResult?.(id, r);
+      break;
+    }
     let r: BatchResult;
     try {
-      await place(id, mode === "live" ? { mode, confirm: true } : { mode }, newDialKey());
-      r = { state: "queued" };
+      const res = await place(id, mode === "live" ? { mode, confirm: true } : { mode }, newDialKey());
+      const status = (res as { status?: string } | null)?.status;
+      r = status && reusedFinishedCall(status) ? { state: "failed", code: "reused", message: REUSED_MESSAGE } : { state: "queued" };
     } catch (e) {
       const code = (e as { code?: string } | null)?.code;
       r = { state: "failed", code, message: code === "phone_changed" ? PHONE_CHANGED : e instanceof Error ? e.message : "Failed." };

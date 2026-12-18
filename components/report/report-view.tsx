@@ -13,6 +13,7 @@ import { Chip, TestChip, type Tone } from "@/components/ui/chip";
 import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { shouldPoll } from "@/lib/ui/candidates";
 import { LANGUAGE, OWNERSHIP, VERDICT, clock, duration, sub, when } from "@/lib/ui/format";
 import { AudioPlayer } from "./audio-player";
 import { CallDialog } from "@/components/call/call-dialog";
@@ -34,7 +35,7 @@ export function ReportView({ id }: { id: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const callParam = useSearchParams().get("call");
-  const { call, latestLive, testCalls, otherCalls } = useMemo(() => {
+  const { call, latestLive, testCalls, otherCalls, focused } = useMemo(() => {
     const sorted = detail ? [...detail.calls].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) : [];
     const live = sorted.filter((c) => c.mode === "live");
     return {
@@ -43,11 +44,24 @@ export function ReportView({ id }: { id: string }) {
       latestLive: live[0] ?? null,
       testCalls: sorted.filter((c) => c.mode === "test"),
       otherCalls: sorted.filter((c) => c.mode !== "live" && c.mode !== "test"),
+      // ?call= can name any call. A non-live one is highlighted in its own section, never promoted to the report.
+      focused: sorted.find((c) => c.id === callParam && c.mode !== "live")?.id ?? null,
     };
   }, [detail, callParam]);
 
   // Keep refreshing while the latest call is still in flight.
-  const inFlight = detail?.calls.some((c) => c.status === "pending" || c.status === "queued") ?? false;
+  // Demo calls are simulated and never finish, and stale pending records stop polling after ten minutes.
+  const inFlight = detail ? shouldPoll(detail.calls, settings?.flags.demo ?? false) : false;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!inFlight) return;
+    const t = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, [inFlight]);
+  useEffect(() => {
+    if (!focused || !detail) return;
+    document.getElementById(`call-${focused}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focused, detail]);
   const liveInFlight = call?.status === "pending" || call?.status === "queued";
   useEffect(() => {
     if (!inFlight) return;
@@ -259,8 +273,8 @@ export function ReportView({ id }: { id: string }) {
         </>
       )}
 
-      {testCalls.length > 0 && <TestCalls calls={testCalls} />}
-      {otherCalls.length > 0 && <OtherCalls calls={otherCalls} />}
+      {testCalls.length > 0 && <TestCalls calls={testCalls} focused={focused} />}
+      {otherCalls.length > 0 && <OtherCalls calls={otherCalls} focused={focused} />}
 
       <CallDialog open={callOpen} candidate={detail} onClose={() => setCallOpen(false)} onPlaced={() => { void load(); void refresh(); }} onRefresh={() => void load()} />
     </div>
@@ -394,7 +408,7 @@ function PriorityCard({ detail, priority, enriching, onEnrich, canCheck }: {
         </>
       ) : (
         <div className="mt-3">
-          <p className="t-small text-ink-3">{hasProfile ? (canCheck ? "Not checked yet." : "No seeded priority for this applicant.") : "Add a GitHub or LinkedIn profile to score priority."}</p>
+          <p className="t-small text-ink-3">{hasProfile ? (canCheck ? "Not checked yet." : "No seeded priority for this applicant. Profile checks are off on this deployment.") : "Add a GitHub or LinkedIn profile to score priority."}</p>
           {hasProfile && canCheck && <Button className="mt-3" loading={enriching} onClick={onEnrich}>Check profile</Button>}
         </div>
       )}
@@ -402,7 +416,7 @@ function PriorityCard({ detail, priority, enriching, onEnrich, canCheck }: {
   );
 }
 
-function OtherCalls({ calls }: { calls: Call[] }) {
+function OtherCalls({ calls, focused }: { calls: Call[]; focused: string | null }) {
   return (
     <section aria-label="Unclassified calls" className="mt-10">
       <div className="flex items-center gap-3">
@@ -412,7 +426,7 @@ function OtherCalls({ calls }: { calls: Call[] }) {
       </div>
       <ul className="mt-4 divide-y divide-line rounded-xl border border-line bg-surface">
         {calls.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+          <li key={c.id} id={`call-${c.id}`} aria-current={c.id === focused || undefined} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 ${c.id === focused ? "bg-accent-soft ring-2 ring-inset ring-accent" : ""}`}>
             <span className="t-body-m">{when(c.created_at)} IST</span>
             <span className="t-small text-ink-3">{c.call_duration != null ? duration(c.call_duration) : "No duration"}</span>
             <span className="t-small flex-1 text-ink-2">{c.post_call?.hr_summary ?? "No summary."}</span>
@@ -424,7 +438,7 @@ function OtherCalls({ calls }: { calls: Call[] }) {
   );
 }
 
-function TestCalls({ calls }: { calls: Call[] }) {
+function TestCalls({ calls, focused }: { calls: Call[]; focused: string | null }) {
   return (
     <section aria-label="Test calls" className="mt-10">
       <div className="flex items-center gap-3">
@@ -433,18 +447,18 @@ function TestCalls({ calls }: { calls: Call[] }) {
         <span className="t-small text-ink-3">{calls.length} {calls.length === 1 ? "call" : "calls"}, kept apart from live results</span>
       </div>
       <div className="mt-4 space-y-4">
-        {calls.map((c) => <TestCallCard key={c.id} call={c} />)}
+        {calls.map((c) => <TestCallCard key={c.id} call={c} focused={c.id === focused} />)}
       </div>
     </section>
   );
 }
 
-function TestCallCard({ call }: { call: Call }) {
+function TestCallCard({ call, focused }: { call: Call; focused: boolean }) {
   const pc = call.post_call;
   const verdict = pc?.recommendation ? VERDICT[pc.recommendation] : null;
   const evidence = call.judge?.evidence.length ? call.judge.evidence.map((e) => ({ t: e.question, q: e.quote })) : (pc?.evidence ?? []).map((e) => ({ t: e, q: null }));
   return (
-    <div className="overflow-hidden rounded-xl border border-dashed border-accent/60 bg-surface">
+    <div id={`call-${call.id}`} aria-current={focused || undefined} className={`overflow-hidden rounded-xl border border-dashed border-accent/60 bg-surface ${focused ? "ring-2 ring-accent ring-offset-2" : ""}`}>
       <div role="status" className="t-small flex flex-wrap items-center gap-x-3 gap-y-1 bg-accent-soft px-5 py-2.5 text-ink">
         <TestChip className="bg-surface" />
         <span>Test call. Rang the team phone, not the applicant.</span>

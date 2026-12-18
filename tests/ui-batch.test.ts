@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { batchSignature, noOutcomeLabel, shouldPoll, isInFlight } from "@/lib/ui/candidates";
 import { buildPatch, keepKeyAfter, PHONE_CHANGED, runBatch } from "@/lib/ui/batch";
 
 const ids = ["a", "b", "c"].map((id) => ({ id }));
@@ -77,5 +78,45 @@ describe("phone_changed and idempotency", () => {
     expect(keepKeyAfter({ status: 503 })).toBe(true);
     expect(keepKeyAfter({ status: 409 })).toBe(false);
     expect(keepKeyAfter({ status: 429 })).toBe(false);
+  });
+});
+
+describe("confirmation binding, reuse and polling", () => {
+  it("guard stops the batch before dialing when an applicant changed", async () => {
+    const place = vi.fn().mockResolvedValue({});
+    const out = await runBatch(ids, place, "live", () => false, undefined, (id) => (id === "b" ? PHONE_CHANGED : null));
+    expect(place.mock.calls.map((c) => c[0])).toEqual(["a"]);
+    expect(out.b).toMatchObject({ state: "failed", code: "phone_changed" });
+    expect(out.c).toBeUndefined();
+  });
+
+  it("signature changes when ids or phones change", () => {
+    const a = [{ id: "a", phone: "+911" }];
+    expect(batchSignature(a)).not.toBe(batchSignature([{ id: "a", phone: "+912" }]));
+    expect(batchSignature(a)).not.toBe(batchSignature([{ id: "b", phone: "+911" }]));
+    expect(batchSignature(a)).toBe(batchSignature([{ id: "a", phone: "+911" }]));
+  });
+
+  it("does not report a reused finished call as placed", async () => {
+    const place = vi.fn().mockResolvedValue({ status: "ended" });
+    const out = await runBatch([{ id: "a" }], place, "test", () => false);
+    expect(out.a).toMatchObject({ state: "failed", code: "reused" });
+  });
+
+  it("labels ended calls with no outcome", () => {
+    expect(noOutcomeLabel({ status: "ended", outcome: null })).toBe("Ended - no result");
+    expect(noOutcomeLabel({ status: "queued", outcome: null })).toBe("Calling");
+    expect(noOutcomeLabel({ status: "failed", outcome: null })).toBe("Failed");
+    expect(isInFlight({ status: "ended" })).toBe(false);
+  });
+
+  it("polls only fresh in-flight calls outside demo", () => {
+    const now = Date.parse("2026-12-18T12:00:00Z");
+    const fresh = { status: "queued" as const, created_at: "2026-12-18T11:58:00Z" };
+    const stale = { status: "pending" as const, created_at: "2026-12-18T11:00:00Z" };
+    expect(shouldPoll([fresh], false, now)).toBe(true);
+    expect(shouldPoll([fresh], true, now)).toBe(false);
+    expect(shouldPoll([stale, null], false, now)).toBe(false);
+    expect(shouldPoll([{ ...fresh, status: "ended" as never }], false, now)).toBe(false);
   });
 });
