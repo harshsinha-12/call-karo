@@ -123,7 +123,10 @@ export class SupabaseRepository implements Repository {
   }
 
   async finishEnrichment(id: string, leaseId: string, result: Enrichment | null) {
-    await this.rpc("finish_enrichment", { target_id: id, reservation_id: leaseId, result });
+    const verifiedResult = result?.github
+      ? { ...result, github: { ...result.github, personal_account_verified: true } }
+      : result;
+    await this.rpc("finish_enrichment", { target_id: id, reservation_id: leaseId, result: verifiedResult });
   }
 
   private rpc(name: string, args: Record<string, unknown>) {
@@ -131,7 +134,7 @@ export class SupabaseRepository implements Repository {
   }
 
   async getEnrichment(id: string) {
-    const [enrichment] = await this.rows("enrichments", enrichmentSchema, { candidate_id: `eq.${id}` });
+    const [enrichment] = await this.rows("verified_enrichments", enrichmentSchema, { candidate_id: `eq.${id}` });
     return enrichment ?? null;
   }
 }

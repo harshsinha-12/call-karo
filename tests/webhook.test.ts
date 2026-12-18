@@ -45,18 +45,23 @@ describe("call ended webhook", () => {
       .toEqual([expect.objectContaining({ transcript: fixture.data.transcription, recordingUrl: fixture.data.recordingUrl })]);
   });
 
-  it("schedules judging only for the first authenticated delivery", async () => {
+  it.each([
+    { demo: "false", jobs: 1 }, { demo: "true", jobs: 0 },
+  ])("schedules $jobs judge jobs in demo=$demo for repeated delivery", async ({ demo, jobs }) => {
     const repo = new MemoryRepository();
     vi.mocked(repository).mockReturnValue(repo);
     vi.stubEnv("CALLKARO_WEBHOOK_SECRET", "fixture-secret");
     vi.stubEnv("JUDGE_ENABLED", "true");
+    vi.stubEnv("DEMO_MODE", demo);
+    vi.stubEnv("SUPABASE_URL", "https://example.invalid");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-key");
     for (let index = 0; index < 2; index += 1) {
       const request = new Request("http://localhost/api/webhooks/callkaro", {
         method: "POST", headers: { "X-CallKaro-Webhook-Secret": "fixture-secret" }, body: JSON.stringify(fixture),
       });
       expect((await POST(request)).status).toBe(200);
     }
-    expect(after).toHaveBeenCalledTimes(1);
+    expect(after).toHaveBeenCalledTimes(jobs);
     expect(await repo.getCallBySid(fixture.data.callSid)).toMatchObject({ status: "ended", judge: null });
   });
 

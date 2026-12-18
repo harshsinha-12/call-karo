@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/candidates/[id]/call/route";
 import { MemoryRepository, repository } from "@/lib/repository";
 import { demoCandidates } from "@/lib/seed";
+import { parseCallEnded, webhookEnvelopeSchema } from "@/lib/call-ended";
+import fixture from "./fixtures/call-ended.json";
 
 vi.mock("@/lib/repository", { spy: true });
 
@@ -89,6 +91,29 @@ describe("outbound call safeguards", () => {
     expect((await submit("test")).status).toBe(200);
     expect((await submit("test")).status).toBe(429);
     expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it("returns the pending call ID after provider acceptance when linking times out", async () => {
+    vi.stubEnv("ALLOW_LIVE_CALLS", "true");
+    outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: fixture.data.callSid }));
+    vi.spyOn(repo, "settleOutboundCall").mockRejectedValueOnce(new Error("fixture database timeout"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await submit("live", true);
+      expect(response.status).toBe(202);
+      const { callId, status } = await response.json();
+      expect(status).toBe("pending");
+      expect(await repo.getCall(callId)).toMatchObject({ status: "pending", callkaro_call_sid: null });
+      expect(outbound).toHaveBeenCalledTimes(1);
+      const metadata = JSON.parse(String(outbound.mock.calls[0][1]?.body)).metadata;
+      const { call, match } = parseCallEnded(webhookEnvelopeSchema.parse({
+        ...fixture, data: { ...fixture.data, call_metadata: metadata },
+      }));
+      expect(await repo.ingestEndedCall(call, match)).toEqual({ id: callId, firstDelivery: true });
+      expect(await repo.getCall(callId)).toMatchObject({ status: "ended", callkaro_call_sid: fixture.data.callSid });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("records failures without automatically retrying ambiguous provider results", async () => {
