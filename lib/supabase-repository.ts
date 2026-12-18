@@ -3,8 +3,8 @@ import { z } from "zod";
 import { outboundReservationSchema } from "./callkaro";
 import { ingestionSchema, type EndedCall, type WebhookMatch } from "./call-ended";
 import {
-  callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
-  type CallRequest, type CreateCandidateRequest, type Enrichment,
+  callListItemSchema, callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
+  type CallRequest, type CreateCandidateRequest, type Enrichment, type UpdateCandidateRequest,
 } from "./contract";
 import { enrichmentReservationSchema, type EnrichmentSources } from "./monid";
 import type { JudgeUpdate } from "./judge";
@@ -73,6 +73,14 @@ export class SupabaseRepository implements Repository {
     return { ...candidate, latestCall: null, priority: null };
   }
 
+  async updateCandidate(id: string, patch: UpdateCandidateRequest) {
+    return databaseResult(z.boolean(), await this.rpc("update_screening_candidate", { target_id: id, patch }));
+  }
+
+  listCalls(mode?: CallRequest["mode"]) {
+    return this.allRows("call_list", callListItemSchema, mode ? { mode: `eq.${mode}` } : {});
+  }
+
   async candidateCalls(id: string) {
     const calls = await this.allRows("calls", callSchema, { candidate_id: `eq.${id}` });
     return calls.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
@@ -131,7 +139,9 @@ export class SupabaseRepository implements Repository {
       github: result.github ? { ...result.github, personal_account_verified: true } : null,
       linkedin: result.linkedin ? { ...result.linkedin, personal_profile_verified: true } : null,
     } : null;
-    await this.rpc("finish_enrichment", { target_id: id, reservation_id: leaseId, result: verifiedResult });
+    return databaseResult(z.boolean(), await this.rpc("finish_profile_enrichment", {
+      target_id: id, reservation_id: leaseId, result: verifiedResult,
+    }));
   }
 
   private rpc(name: string, args: Record<string, unknown>) {

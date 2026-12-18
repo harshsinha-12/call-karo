@@ -126,3 +126,9 @@ LinkedIn gives 50 points for a software role in the headline or current position
 See [Monid REST quickstart](https://monid.ai/docs/guide/quickstart-api.md), [Monid GitHub catalog](https://monid.ai/tools/github), [Litescrape GitHub input reference](https://litescrape.com/docs/github-user), and [GitHub public user lookup](https://docs.github.com/en/rest/users/users#get-a-user).
 
 See [Monid LinkedIn profile input](https://monid.ai/blog/guides/proxycurl-shutdown-linkedin-data-alternatives#replace-the-profile-call) and [Ploid profile fields](https://docs.ploid.com/api/linkedin).
+
+## Call history and applicant edits
+
+`GET /api/calls` lists calls newest first. Use `?mode=test` or `?mode=live` to limit the list. Unclassified calls appear in the unfiltered list with `mode: null`. Each summary includes `id`, `candidateId`, `candidateName`, `mode`, `status`, `outcome`, `createdAt`, `technical_score`, `communication_score`, `judge_score`, `judge_communication_score`, `recommendation`, and `needs_review`. Use `GET /api/calls/[id]` for the full transcript and audio URL.
+
+`PATCH /api/candidates/[id]` accepts any nonempty subset of the candidate creation fields and returns the updated candidate detail. Omitted fields retain their values. Send `null` to clear an optional field. A changed GitHub or LinkedIn URL invalidates the enrichment cache and any in-flight reservation for the old URLs.

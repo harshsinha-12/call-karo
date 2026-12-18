@@ -4,7 +4,7 @@ import type { EnrichmentReservation, EnrichmentSources } from "./monid";
 import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
-import type { Call, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment } from "./contract";
+import type { Call, CallListItem, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment, UpdateCandidateRequest } from "./contract";
 import { demoCalls, demoCandidates, demoEnrichments } from "./seed";
 import { featureFlags } from "./env";
 import { SupabaseRepository } from "./supabase-repository";
@@ -13,6 +13,8 @@ export interface Repository {
   listCandidates(): Promise<Candidate[]>;
   getCandidate(id: string): Promise<Candidate | null>;
   createCandidate(input: CreateCandidateRequest): Promise<Candidate>;
+  updateCandidate(id: string, patch: UpdateCandidateRequest): Promise<boolean>;
+  listCalls(mode?: CallRequest["mode"]): Promise<CallListItem[]>;
   candidateCalls(id: string): Promise<Call[]>;
   getCall(id: string): Promise<Call | null>;
   getCallBySid(sid: string): Promise<Call | null>;
@@ -21,15 +23,13 @@ export interface Repository {
   settleOutboundCall(id: string, sid: string | null, status: "queued" | "failed"): Promise<Call["status"]>;
   getEnrichment(id: string): Promise<Enrichment | null>;
   reserveEnrichment(id: string, cap: number, sources: EnrichmentSources): Promise<EnrichmentReservation>;
-  finishEnrichment(id: string, leaseId: string, result: Enrichment | null): Promise<void>;
+  finishEnrichment(id: string, leaseId: string, result: Enrichment | null): Promise<boolean>;
   ingestEndedCall(input: EndedCall, match: WebhookMatch): Promise<{ id: string; firstDelivery: boolean }>;
 }
 
-function summarizeCall(call: Call | undefined): Candidate["latestCall"] {
-  if (!call?.mode) return null;
+function summarizeCall(call: Call) {
   return {
     id: call.id,
-    mode: call.mode,
     status: call.status,
     created_at: call.created_at,
     outcome: call.post_call?.call_outcome ?? null,
@@ -84,6 +84,32 @@ export class MemoryRepository implements Repository {
     };
     this.candidates.push(candidate);
     return { ...candidate, latestCall: null, latestTestCall: null, priority: null };
+  }
+
+  async updateCandidate(id: string, patch: UpdateCandidateRequest) {
+    const candidate = this.candidates.find((item) => item.id === id);
+    if (!candidate) return false;
+    const oldGithub = candidate.github_url;
+    const oldLinkedIn = candidate.linkedin_url;
+    Object.assign(candidate, patch);
+    if (candidate.github_url !== oldGithub || candidate.linkedin_url !== oldLinkedIn) {
+      this.enrichments.delete(id);
+      this.enrichmentLeases.delete(id);
+    }
+    return true;
+  }
+
+  async listCalls(mode?: CallRequest["mode"]): Promise<CallListItem[]> {
+    const names = new Map(this.candidates.map((candidate) => [candidate.id, candidate.name]));
+    return this.calls.filter((call) => !mode || call.mode === mode).map((call) => {
+      const { created_at, ...summary } = summarizeCall(call);
+      return {
+        ...summary, mode: call.mode, createdAt: created_at, candidateId: call.candidate_id,
+        candidateName: call.candidate_id ? names.get(call.candidate_id) ?? null : null,
+        communication_score: call.post_call?.communication_score ?? null,
+        judge_communication_score: call.judge?.communication_score ?? null,
+      };
+    });
   }
 
   async candidateCalls(id: string) {
@@ -214,17 +240,20 @@ export class MemoryRepository implements Repository {
   }
 
   async finishEnrichment(id: string, leaseId: string, result: Enrichment | null) {
-    if (this.enrichmentLeases.get(id)?.leaseId !== leaseId) return;
+    if (this.enrichmentLeases.get(id)?.leaseId !== leaseId) return false;
     if (result) this.enrichments.set(id, result);
     this.enrichmentLeases.delete(id);
+    return true;
   }
 
   private async view(candidate: CandidateRecord) {
     const [calls, enrichment] = await Promise.all([this.candidateCalls(candidate.id), this.getEnrichment(candidate.id)]);
+    const live = calls.find((call) => call.mode === "live");
+    const test = calls.find((call) => call.mode === "test");
     return {
       ...candidate,
-      latestCall: summarizeCall(calls.find((call) => call.mode === "live")),
-      latestTestCall: summarizeCall(calls.find((call) => call.mode === "test")),
+      latestCall: live ? { ...summarizeCall(live), mode: "live" as const } : null,
+      latestTestCall: test ? { ...summarizeCall(test), mode: "test" as const } : null,
       priority: enrichment ? { score: enrichment.priority_score, reasons: enrichment.priority_reasons } : null,
     };
   }

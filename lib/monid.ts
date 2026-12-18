@@ -209,3 +209,13 @@ export async function fetchEnrichment(key: string, sources: EnrichmentSources, c
     throw new HttpError(502, "monid_failed", "Monid could not return a valid applicant profile.");
   }
 }
+
+export function currentSuggestions(enrichment: Enrichment, candidate: Pick<CandidateRecord, "city" | "college">): Enrichment {
+  return {
+    ...enrichment,
+    suggested: {
+      city: candidate.city ? null : enrichment.suggested.city,
+      college: candidate.college ? null : enrichment.suggested.college,
+    },
+  };
+}
