@@ -38,6 +38,30 @@ npm test
 npm run build
 ```
 
+## Frontend
+
+Light, minimal dashboard built with Next.js, Tailwind CSS v4 and Geist. It talks only to the API routes above and runs fully on demo data.
+
+```sh
+npm ci
+DEMO_MODE=true npm run dev   # http://localhost:3000
+```
+
+| Route | Screen |
+| --- | --- |
+| `/` | Candidates: stats, filters, search, sort, ranked table, Add applicant, Call top 3 |
+| `/candidates/[id]` | Report: summary, recording player, evidence, scores, confirmed details, call priority |
+| `/calls` | Every call, newest first |
+| `/settings` | Read-only agent name, feature flags, masked test phone, webhook URL |
+
+Judge columns, Re-run judge and the priority card appear only when `JUDGE_ENABLED` and `ENRICHMENT_ENABLED` are on. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. In demo mode the seed has no judge, priority or recordings, so those parts stay hidden. The screenshots below were taken against sample judge and priority data.
+
+| Candidates | Report | Place call |
+| --- | --- | --- |
+| ![Candidates](docs/screenshots/candidates.png) | ![Report](docs/screenshots/report.png) | ![Place call](docs/screenshots/place-call.png) |
+
+Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, Meter, StatCard, Dialog, SegmentedControl, Toggle, Toast), `components/{candidates,report,call,calls,settings}` hold the screens, and `lib/ui` holds the typed API client and list logic.
+
 ## Configure Supabase and Vercel
 
 1. Open your Supabase project's SQL Editor. Run the SQL files in [supabase/migrations](supabase/migrations) in filename order, one file at a time. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
