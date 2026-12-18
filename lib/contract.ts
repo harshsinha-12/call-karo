@@ -187,6 +187,11 @@ export const candidateQuerySchema = z.object({
 });
 export type CandidateQuery = z.infer<typeof candidateQuerySchema>;
 
+export const dashboardLoginSchema = z.object({ passcode: z.string().min(1).max(1024) }).strict();
+export type DashboardLoginRequest = z.infer<typeof dashboardLoginSchema>;
+export const dashboardAuthResponseSchema = z.object({ authenticated: z.boolean() });
+export type DashboardAuthResponse = z.infer<typeof dashboardAuthResponseSchema>;
+
 export const featureFlagsSchema = z.object({
   judge: z.boolean(),
   enrichment: z.boolean(),
