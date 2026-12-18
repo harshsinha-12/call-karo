@@ -68,7 +68,7 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
             <div role="cell" className="flex min-w-0 items-center gap-3">
               <Avatar name={c.name} />
               <div className="min-w-0">
-                <Link href={`/candidates/${c.id}`} className="t-body-m block truncate hover:underline">{c.name ?? "Unnamed applicant"}</Link>
+                <Link href={`/dashboard/candidates/${c.id}`} className="t-body-m block truncate hover:underline">{c.name ?? "Unnamed applicant"}</Link>
                 <div className="t-small truncate text-ink-3">
                   {missingCollege && <><span className="text-warn">College not on file</span>{(c.graduation_year || c.city) && " · "}</>}
                   {missingCollege
@@ -101,7 +101,7 @@ export function CandidateTable({ rows, loading, error, onRetry, showPriority, sh
               {action === "call" ? (
                 <Button variant="primary" onClick={() => onCall?.(c)} data-action="call" data-id={c.id}>Call</Button>
               ) : (
-                <Link href={`/candidates/${c.id}`} className="t-body-m inline-flex items-center rounded-lg border border-line-strong bg-surface px-[18px] py-2.5 hover:bg-sunken">
+                <Link href={`/dashboard/candidates/${c.id}`} className="t-body-m inline-flex items-center rounded-lg border border-line-strong bg-surface px-[18px] py-2.5 hover:bg-sunken">
                   {ACTION_LABEL[action]}
                 </Link>
               )}

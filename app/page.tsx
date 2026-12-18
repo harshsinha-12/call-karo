@@ -1,7 +1,5 @@
-import { CandidatesView } from "@/components/candidates/candidates-view";
-
-export const metadata = { title: "Candidates" };
+import { Landing } from "@/components/landing/landing";
 
 export default function Home() {
-  return <CandidatesView />;
+  return <Landing />;
 }

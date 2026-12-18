@@ -50,7 +50,7 @@ export function ReportView({ id }: { id: string }) {
         <div className="t-heading">{error.status === 404 ? "Candidate not found" : "Could not load this report"}</div>
         <p className="t-body mb-4 mt-1 text-ink-3">{error.message}</p>
         <div className="flex justify-center gap-2">
-          <Link href="/" className="t-body-m rounded-lg border border-line-strong bg-surface px-[18px] py-2.5 hover:bg-sunken">Back to candidates</Link>
+          <Link href="/dashboard" className="t-body-m rounded-lg border border-line-strong bg-surface px-[18px] py-2.5 hover:bg-sunken">Back to candidates</Link>
           {error.status !== 404 && <Button variant="primary" onClick={load}>Try again</Button>}
         </div>
       </div>
@@ -84,7 +84,7 @@ export function ReportView({ id }: { id: string }) {
   return (
     <div>
       <nav aria-label="Breadcrumb" className="t-small mb-6 flex items-center gap-2 text-ink-3">
-        <Link href="/" className="hover:text-ink">Candidates</Link>
+        <Link href="/dashboard" className="hover:text-ink">Candidates</Link>
         <span aria-hidden>/</span>
         <span className="text-ink">{detail.name ?? "Unnamed applicant"}</span>
       </nav>

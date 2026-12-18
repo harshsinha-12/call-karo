@@ -158,7 +158,7 @@ function Status({ phase, candidate, live, onClose }: {
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>Close</Button>
-        <Link href={`/candidates/${candidate.id}`} onClick={onClose}
+        <Link href={`/dashboard/candidates/${candidate.id}`} onClick={onClose}
           className="t-body-m rounded-lg border border-primary bg-primary px-[18px] py-2.5 text-on-primary hover:bg-[#2a2a2a]">View report</Link>
       </div>
     </div>

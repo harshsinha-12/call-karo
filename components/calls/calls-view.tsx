@@ -58,7 +58,7 @@ export function CallsView() {
           return (
             <div key={call.id} style={{ gridTemplateColumns: cols }} className="grid min-w-[980px] items-center gap-4 border-b border-line px-5 py-3 last:border-0 hover:bg-[#fcfcfb]">
               <div className="flex min-w-0 items-center gap-3"><Avatar name={candidate.name} size={32} />
-                <Link href={`/candidates/${candidate.id}`} className="t-body-m truncate hover:underline">{candidate.name}</Link></div>
+                <Link href={`/dashboard/candidates/${candidate.id}`} className="t-body-m truncate hover:underline">{candidate.name}</Link></div>
               <div className="t-small text-ink-2">{when(call.created_at)}</div>
               <div><Chip tone={STATUS[call.status].tone}>{STATUS[call.status].label}</Chip></div>
               <div>{out ? <Chip tone={out.tone}>{out.label}</Chip> : <span className="text-ink-3">-</span>}</div>
@@ -66,7 +66,7 @@ export function CallsView() {
               <div className="t-small capitalize text-ink-2">{call.mode ?? "-"}</div>
               <div>{verdict ? <Chip tone={verdict.tone}>{verdict.label}</Chip> : <span className="text-ink-3">-</span>}</div>
               <div className="flex justify-end">
-                <Link href={`/candidates/${candidate.id}`} className="t-body-m rounded-lg border border-line-strong bg-surface px-3.5 py-1.5 hover:bg-sunken">Open</Link>
+                <Link href={`/dashboard/candidates/${candidate.id}`} className="t-body-m rounded-lg border border-line-strong bg-surface px-3.5 py-1.5 hover:bg-sunken">Open</Link>
               </div>
             </div>
           );

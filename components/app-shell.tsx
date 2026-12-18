@@ -8,19 +8,19 @@ import { Avatar } from "./ui/avatar";
 import { cn } from "./ui/cn";
 
 const nav = [
-  { href: "/", label: "Candidates", icon: Users },
-  { href: "/calls", label: "Calls", icon: Phone },
-  { href: "/settings", label: "Agent settings", icon: SlidersHorizontal },
+  { href: "/dashboard", label: "Candidates", icon: Users },
+  { href: "/dashboard/calls", label: "Calls", icon: Phone },
+  { href: "/dashboard/settings", label: "Agent settings", icon: SlidersHorizontal },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { candidates } = useData();
   const counts: Record<string, number | undefined> = {
-    "/": candidates?.length,
-    "/calls": candidates?.filter((c) => c.latestCall).length,
+    "/dashboard": candidates?.length,
+    "/dashboard/calls": candidates?.filter((c) => c.latestCall).length,
   };
-  const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/candidates") : path.startsWith(href));
+  const active = (href: string) => (href === "/dashboard" ? path === "/dashboard" || path.startsWith("/dashboard/candidates") : path.startsWith(href));
 
   return (
     <div className="min-h-screen overflow-x-clip lg:pl-60">
@@ -69,7 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Brand({ compact }: { compact?: boolean }) {
   return (
-    <Link href="/" className={cn("flex items-center gap-3", compact ? "" : "px-6 pb-5 pt-6")}>
+    <Link href="/dashboard" className={cn("flex items-center gap-3", compact ? "" : "px-6 pb-5 pt-6")}>
       <span className="size-6 rounded-lg bg-accent" aria-hidden />
       <span>
         <span className="t-body-m block leading-[18px]" style={{ fontWeight: 600 }}>Screener</span>

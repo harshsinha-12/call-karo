@@ -44,7 +44,7 @@
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-html { background: var(--bg); color-scheme: light; }
+html { scroll-behavior: smooth; background: var(--bg); color-scheme: light; }
 body {
   margin: 0;
   background: var(--bg);
