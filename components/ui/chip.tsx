@@ -21,3 +21,12 @@ export function Chip({ tone = "neutral", dot = true, children, className }: {
     </span>
   );
 }
+
+/** Marks anything that came from a test call. Dashed accent border keeps it distinct from live data. */
+export function TestChip({ className }: { className?: string }) {
+  return (
+    <span className={cn("t-small-m inline-flex items-center rounded-full border border-dashed border-accent bg-accent-soft px-2.5 py-[3px] text-accent", className)}>
+      Test
+    </span>
+  );
+}

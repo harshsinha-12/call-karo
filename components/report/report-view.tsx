@@ -8,7 +8,7 @@ import { useData } from "@/components/data-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardLabel } from "@/components/ui/card";
-import { Chip, type Tone } from "@/components/ui/chip";
+import { Chip, TestChip, type Tone } from "@/components/ui/chip";
 import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -32,12 +32,14 @@ export function ReportView({ id }: { id: string }) {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load]);
 
-  const call: Call | null = useMemo(
-    () => detail ? [...detail.calls].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null : null,
-    [detail]);
+  const { call, testCalls } = useMemo(() => {
+    const sorted = detail ? [...detail.calls].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) : [];
+    return { call: sorted.find((c) => c.mode !== "test") ?? null, testCalls: sorted.filter((c) => c.mode === "test") };
+  }, [detail]);
 
   // Keep refreshing while the latest call is still in flight.
-  const inFlight = call?.status === "pending" || call?.status === "queued";
+  const inFlight = detail?.calls.some((c) => c.status === "pending" || c.status === "queued") ?? false;
+  const liveInFlight = call?.status === "pending" || call?.status === "queued";
   useEffect(() => {
     if (!inFlight) return;
     const t = setInterval(() => void load(), 4000);
@@ -99,7 +101,7 @@ export function ReportView({ id }: { id: string }) {
               {verdict && <Chip tone={verdict.tone}>{verdict.label}</Chip>}
               {pc?.language_used && <Chip>{LANGUAGE[pc.language_used]}</Chip>}
               {call?.call_duration != null && <Chip>{duration(call.call_duration)}</Chip>}
-              {inFlight && <Chip tone="warn">Call in progress</Chip>}
+              {liveInFlight && <Chip tone="warn">Call in progress</Chip>}
             </div>
           </div>
         </div>
@@ -107,14 +109,14 @@ export function ReportView({ id }: { id: string }) {
           {flags?.judge && call && (
             <Button onClick={rerun} loading={judging} disabled={call.status !== "ended"}>Re-run judge</Button>
           )}
-          <Button variant="primary" onClick={() => setCallOpen(true)}>{call ? "Call again" : "Call"}</Button>
+          <Button variant="primary" onClick={() => setCallOpen(true)}>{call || testCalls.length ? "Call again" : "Call"}</Button>
         </div>
       </div>
 
       {!call ? (
         <Card className="mt-6 flex flex-col items-center px-6 py-16 text-center">
-          <div className="t-heading">No calls yet</div>
-          <p className="t-body mb-4 mt-1 text-ink-3">Place a call to get a screening report.</p>
+          <div className="t-heading">No live calls yet</div>
+          <p className="t-body mb-4 mt-1 text-ink-3">{testCalls.length ? "Test calls are listed below and never count as results." : "Place a call to get a screening report."}</p>
           <Button variant="primary" onClick={() => setCallOpen(true)}>Call</Button>
         </Card>
       ) : (
@@ -125,7 +127,7 @@ export function ReportView({ id }: { id: string }) {
               {pc?.hr_summary ? (
                 <p className="t-body mt-3 max-w-[70ch]" style={{ fontSize: 14 }}>{pc.hr_summary}</p>
               ) : (
-                <p className="t-body mt-3 text-ink-3">{inFlight ? "Waiting for the call to finish." : "No summary was returned for this call."}</p>
+                <p className="t-body mt-3 text-ink-3">{liveInFlight ? "Waiting for the call to finish." : "No summary was returned for this call."}</p>
               )}
               {pc?.recommendation_reason && verdict && (
                 <div className={`t-small mt-5 rounded-lg px-3.5 py-3 ${toneBox(verdict.tone)}`}>
@@ -248,6 +250,8 @@ export function ReportView({ id }: { id: string }) {
         </div>
       )}
 
+      {testCalls.length > 0 && <TestCalls calls={testCalls} />}
+
       <CallDialog open={callOpen} candidate={detail} onClose={() => setCallOpen(false)} onPlaced={() => { void load(); void refresh(); }} />
     </div>
   );
@@ -300,6 +304,61 @@ function Transcript({ text }: { text: string }) {
       </button>
       {open && <pre className="t-small mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap font-sans text-ink-2">{text}</pre>}
     </Card>
+  );
+}
+
+function TestCalls({ calls }: { calls: Call[] }) {
+  return (
+    <section aria-label="Test calls" className="mt-10">
+      <div className="flex items-center gap-3">
+        <h2 className="t-heading">Test calls</h2>
+        <TestChip />
+        <span className="t-small text-ink-3">{calls.length} {calls.length === 1 ? "call" : "calls"}, kept apart from live results</span>
+      </div>
+      <div className="mt-4 space-y-4">
+        {calls.map((c) => <TestCallCard key={c.id} call={c} />)}
+      </div>
+    </section>
+  );
+}
+
+function TestCallCard({ call }: { call: Call }) {
+  const pc = call.post_call;
+  const verdict = pc?.recommendation ? VERDICT[pc.recommendation] : null;
+  const evidence = call.judge?.evidence.length ? call.judge.evidence.map((e) => ({ t: e.question, q: e.quote })) : (pc?.evidence ?? []).map((e) => ({ t: e, q: null }));
+  return (
+    <div className="overflow-hidden rounded-xl border border-dashed border-accent/60 bg-surface">
+      <div role="status" className="t-small flex flex-wrap items-center gap-x-3 gap-y-1 bg-accent-soft px-5 py-2.5 text-ink">
+        <TestChip className="bg-surface" />
+        <span>Test call. Rang the team phone, not the applicant.</span>
+        <span className="ml-auto text-ink-3">{when(call.created_at)} IST{call.call_duration != null && ` · ${duration(call.call_duration)}`}</span>
+      </div>
+      <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
+        <div className="space-y-4">
+          <p className="t-body text-ink-2">{pc?.hr_summary ?? (call.status === "ended" ? "No summary was returned." : "Waiting for the call to finish.")}</p>
+          <AudioPlayer src={call.recordingUrl} seed={call.id} fallbackDuration={call.call_duration} />
+          {evidence.length > 0 && (
+            <ul className="border-t border-line">
+              {evidence.map((e, i) => (
+                <li key={i} className="border-b border-line py-3 last:border-0">
+                  <div className="t-body-m">{e.t}</div>
+                  {e.q && <p className="t-small mt-0.5 text-ink-2">“{e.q}”</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {verdict && <Chip tone={verdict.tone}>{verdict.label}</Chip>}
+            {pc?.language_used && <Chip>{LANGUAGE[pc.language_used]}</Chip>}
+            {call.status !== "ended" && <Chip tone="warn">{call.status === "failed" ? "Failed" : "In progress"}</Chip>}
+          </div>
+          <Score label="Technical" value={pc?.technical_score ?? null} />
+          <Score label="Communication" value={pc?.communication_score ?? null} />
+        </div>
+      </div>
+    </div>
   );
 }
 

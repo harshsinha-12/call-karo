@@ -143,7 +143,7 @@ function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose
 function Status({ phase, candidate, live, onClose }: {
   phase: Extract<Phase, { kind: "placed" }>; candidate: Person; live: boolean; onClose: () => void;
 }) {
-  const label = { pending: "Starting", queued: "Calling", ended: "Call finished", failed: "Call failed" }[phase.status];
+  const label = { pending: "Call placed, syncing", queued: "Calling", ended: "Call finished", failed: "Call failed" }[phase.status];
   const tone = phase.status === "ended" ? "good" : phase.status === "failed" ? "bad" : "warn";
   return (
     <div>
@@ -152,6 +152,7 @@ function Status({ phase, candidate, live, onClose }: {
         <p className="t-body text-ink-2">
           {phase.status === "ended" ? "The report is ready."
             : phase.status === "failed" ? "The provider rejected the call."
+            : phase.status === "pending" && !phase.waited ? "The provider accepted the call. Syncing the record."
             : phase.waited ? "Still waiting. The report appears when the call ends."
             : live ? "Ringing the applicant. This updates on its own." : "This updates on its own."}
         </p>
