@@ -1,0 +1,84 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import type { Call, Candidate, CandidateRecord, CreateCandidateRequest, Enrichment } from "./contract";
+import { demoCalls, demoCandidates } from "./seed";
+
+export interface Repository {
+  listCandidates(): Promise<Candidate[]>;
+  getCandidate(id: string): Promise<Candidate | null>;
+  createCandidate(input: CreateCandidateRequest): Promise<Candidate>;
+  candidateCalls(id: string): Promise<Call[]>;
+  getCall(id: string): Promise<Call | null>;
+  getEnrichment(id: string): Promise<Enrichment | null>;
+}
+
+export function candidateView(record: CandidateRecord, call?: Call | null, enrichment?: Enrichment | null): Candidate {
+  return {
+    ...record,
+    latestCall: call ? {
+      id: call.id,
+      status: call.status,
+      created_at: call.created_at,
+      outcome: call.post_call?.call_outcome ?? null,
+      technical_score: call.post_call?.technical_score ?? null,
+      judge_score: call.judge?.technical_score ?? null,
+      recommendation: call.post_call?.recommendation ?? null,
+      needs_review: call.judge?.agreement === "needs_review",
+    } : null,
+    priority: enrichment ? { score: enrichment.priority_score, reasons: enrichment.priority_reasons } : null,
+  };
+}
+
+export class MemoryRepository implements Repository {
+  protected candidates: CandidateRecord[];
+  protected calls: Call[];
+  protected enrichments = new Map<string, Enrichment>();
+
+  constructor(candidates = demoCandidates, calls = demoCalls) {
+    this.candidates = structuredClone(candidates);
+    this.calls = structuredClone(calls);
+  }
+
+  async listCandidates() {
+    return Promise.all(this.candidates.map((candidate) => this.view(candidate)));
+  }
+
+  async getCandidate(id: string) {
+    const candidate = this.candidates.find((item) => item.id === id);
+    return candidate ? this.view(candidate) : null;
+  }
+
+  async createCandidate(input: CreateCandidateRequest) {
+    const candidate = {
+      id: randomUUID(), created_at: new Date().toISOString(), phone: input.phone,
+      name: input.name ?? null, college: input.college ?? null, city: input.city ?? null,
+      graduation_year: input.graduation_year ?? null, github_url: input.github_url ?? null,
+      linkedin_url: input.linkedin_url ?? null,
+    };
+    this.candidates.push(candidate);
+    return candidateView(candidate);
+  }
+
+  async candidateCalls(id: string) {
+    return this.calls.filter((call) => call.candidate_id === id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+  }
+
+  async getCall(id: string) {
+    return this.calls.find((call) => call.id === id) ?? null;
+  }
+
+  async getEnrichment(id: string): Promise<Enrichment | null> {
+    return this.enrichments.get(id) ?? null;
+  }
+
+  private async view(candidate: CandidateRecord) {
+    const [calls, enrichment] = await Promise.all([this.candidateCalls(candidate.id), this.getEnrichment(candidate.id)]);
+    return candidateView(candidate, calls[0], enrichment);
+  }
+}
+
+const state = globalThis as typeof globalThis & { callKaroDemo?: MemoryRepository };
+export function repository(): Repository {
+  return state.callKaroDemo ??= new MemoryRepository();
+}
