@@ -96,8 +96,10 @@ export class SupabaseRepository implements Repository {
     return call ?? null;
   }
 
-  async allowDashboardLogin(key: string, consume: boolean) {
-    return databaseResult(z.boolean(), await this.rpc("allow_dashboard_login", { target_key: key, consume }));
+  async allowDashboardLogin(key: string, consume: boolean, fallbackKey: string | null) {
+    return databaseResult(z.boolean(), await this.rpc("allow_dashboard_login", {
+      target_key: key, consume, fallback_key: fallbackKey,
+    }));
   }
 
   async reserveJudgeAttempt(key: string, cap: number) {
