@@ -25,21 +25,26 @@ export interface Repository {
   ingestEndedCall(input: EndedCall, match: WebhookMatch): Promise<{ id: string; firstDelivery: boolean }>;
 }
 
-export function candidateView(record: CandidateRecord, call?: Call | null, enrichment?: Enrichment | null): Candidate {
+function summarizeCall(call: Call | undefined): Candidate["latestCall"] {
+  if (!call?.mode) return null;
   return {
-    ...record,
-    latestCall: call ? {
-      id: call.id,
-      status: call.status,
-      created_at: call.created_at,
-      outcome: call.post_call?.call_outcome ?? null,
-      technical_score: call.post_call?.technical_score ?? null,
-      judge_score: call.judge?.technical_score ?? null,
-      recommendation: call.post_call?.recommendation ?? null,
-      needs_review: call.judge?.agreement === "needs_review",
-    } : null,
-    priority: enrichment ? { score: enrichment.priority_score, reasons: enrichment.priority_reasons } : null,
+    id: call.id,
+    mode: call.mode,
+    status: call.status,
+    created_at: call.created_at,
+    outcome: call.post_call?.call_outcome ?? null,
+    technical_score: call.post_call?.technical_score ?? null,
+    judge_score: call.judge?.technical_score ?? null,
+    recommendation: call.post_call?.recommendation ?? null,
+    needs_review: call.judge?.agreement === "needs_review",
   };
+}
+
+// Repository summaries keep latestCall live. Only the response projection may fall back to a test call.
+export function showCandidateCalls(candidate: Candidate, includeTest: boolean): Candidate {
+  const latestLiveCall = candidate.latestCall;
+  const latestTestCall = includeTest ? candidate.latestTestCall ?? null : null;
+  return { ...candidate, latestCall: latestLiveCall ?? latestTestCall, latestLiveCall, latestTestCall };
 }
 
 export class MemoryRepository implements Repository {
@@ -74,7 +79,7 @@ export class MemoryRepository implements Repository {
       linkedin_url: input.linkedin_url ?? null,
     };
     this.candidates.push(candidate);
-    return candidateView(candidate);
+    return { ...candidate, latestCall: null, latestTestCall: null, priority: null };
   }
 
   async candidateCalls(id: string) {
@@ -187,7 +192,12 @@ export class MemoryRepository implements Repository {
 
   private async view(candidate: CandidateRecord) {
     const [calls, enrichment] = await Promise.all([this.candidateCalls(candidate.id), this.getEnrichment(candidate.id)]);
-    return candidateView(candidate, calls.find((call) => call.mode !== "test"), enrichment);
+    return {
+      ...candidate,
+      latestCall: summarizeCall(calls.find((call) => call.mode === "live")),
+      latestTestCall: summarizeCall(calls.find((call) => call.mode === "test")),
+      priority: enrichment ? { score: enrichment.priority_score, reasons: enrichment.priority_reasons } : null,
+    };
   }
 }
 

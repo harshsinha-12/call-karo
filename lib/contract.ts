@@ -117,6 +117,8 @@ export type Call = z.infer<typeof callSchema>;
 
 export const latestCallSchema = z.object({
   id: z.uuid(),
+  // Optional in the parser for clients consuming responses from an older deployment.
+  mode: callRequestSchema.shape.mode.optional(),
   status: callStatusSchema,
   created_at: z.iso.datetime({ offset: true }),
   outcome: outcomeSchema.nullable(),
@@ -138,6 +140,8 @@ export const candidateRecordSchema = candidateInputSchema.extend({
 export type CandidateRecord = z.infer<typeof candidateRecordSchema>;
 export const candidateSchema = candidateRecordSchema.extend({
   latestCall: latestCallSchema.nullable(),
+  latestLiveCall: latestCallSchema.nullable().optional(),
+  latestTestCall: latestCallSchema.nullable().optional(),
   priority: prioritySchema.nullable(),
 });
 export type Candidate = z.infer<typeof candidateSchema>;
@@ -149,6 +153,7 @@ export type CandidateDetail = z.infer<typeof candidateDetailSchema>;
 export const candidateQuerySchema = z.object({
   sort: z.enum(["priority", "score", "recent"]).default("recent"),
   status: z.union([outcomeSchema, callStatusSchema, z.literal("uncalled")]).optional(),
+  includeTest: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
 });
 export type CandidateQuery = z.infer<typeof candidateQuerySchema>;
 
