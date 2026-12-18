@@ -1,0 +1,79 @@
+import "server-only";
+import { z } from "zod";
+import {
+  callSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
+  type CreateCandidateRequest,
+} from "./contract";
+import type { Repository } from "./repository";
+
+export class SupabaseRepository implements Repository {
+  private readonly root: URL;
+
+  constructor(url: string, private readonly key: string) {
+    this.root = new URL("/rest/v1/", url);
+  }
+
+  private async request(path: string, query: Record<string, string>, options: RequestInit = {}): Promise<unknown> {
+    const url = new URL(path, this.root);
+    url.search = new URLSearchParams(query).toString();
+    const headers = new Headers(options.headers);
+    headers.set("apikey", this.key);
+    if (!this.key.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${this.key}`);
+    if (options.body) headers.set("Content-Type", "application/json");
+
+    const response = await fetch(url, {
+      ...options, headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error(`Supabase request failed with HTTP ${response.status}`);
+    return response.status === 204 ? null : response.json();
+  }
+
+  private async rows<T>(path: string, schema: z.ZodType<T>, filters: Record<string, string>): Promise<T[]> {
+    return z.array(schema).parse(await this.request(path, filters));
+  }
+
+  private async allRows<T extends { id: string }>(path: string, schema: z.ZodType<T>, filters: Record<string, string>) {
+    const result: T[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page: T[] = await this.rows(path, schema, {
+        ...filters, order: "id.asc", limit: "500", ...(cursor ? { id: `gt.${cursor}` } : {}),
+      });
+      if (!page.length) return result;
+      result.push(...page);
+      cursor = page[page.length - 1].id;
+    }
+  }
+
+  listCandidates() {
+    return this.allRows("candidate_summaries", candidateSchema, {});
+  }
+
+  async getCandidate(id: string) {
+    const [candidate] = await this.rows("candidate_summaries", candidateSchema, { id: `eq.${id}` });
+    return candidate ?? null;
+  }
+
+  async createCandidate(input: CreateCandidateRequest) {
+    const result = await this.request("candidates", {}, {
+      method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(input),
+    });
+    const [candidate] = z.tuple([candidateRecordSchema]).parse(result);
+    return { ...candidate, latestCall: null, priority: null };
+  }
+
+  async candidateCalls(id: string) {
+    const calls = await this.allRows("calls", callSchema, { candidate_id: `eq.${id}` });
+    return calls.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
+  }
+
+  async getCall(id: string) {
+    const [call] = await this.rows("calls", callSchema, { id: `eq.${id}` });
+    return call ?? null;
+  }
+
+  async getEnrichment(id: string) {
+    const [enrichment] = await this.rows("enrichments", enrichmentSchema, { candidate_id: `eq.${id}` });
+    return enrichment ?? null;
+  }
+}

@@ -19,7 +19,7 @@ export function GET(request: Request) {
       .filter(({ latestCall }) => !status || latestCall?.outcome === status || latestCall?.status === status
         || (!latestCall && status === "uncalled"))
       .sort((a, b) => rank(b, sort) - rank(a, sort)
-        || (b.latestCall?.created_at ?? b.created_at).localeCompare(a.latestCall?.created_at ?? a.created_at)
+        || Date.parse(b.latestCall?.created_at ?? b.created_at) - Date.parse(a.latestCall?.created_at ?? a.created_at)
         || a.id.localeCompare(b.id)));
   });
 }

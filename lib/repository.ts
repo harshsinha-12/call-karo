@@ -2,6 +2,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Call, Candidate, CandidateRecord, CreateCandidateRequest, Enrichment } from "./contract";
 import { demoCalls, demoCandidates } from "./seed";
+import { featureFlags } from "./env";
+import { SupabaseRepository } from "./supabase-repository";
 
 export interface Repository {
   listCandidates(): Promise<Candidate[]>;
@@ -80,5 +82,6 @@ export class MemoryRepository implements Repository {
 
 const state = globalThis as typeof globalThis & { callKaroDemo?: MemoryRepository };
 export function repository(): Repository {
-  return state.callKaroDemo ??= new MemoryRepository();
+  if (featureFlags().demo) return state.callKaroDemo ??= new MemoryRepository();
+  return new SupabaseRepository(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 }

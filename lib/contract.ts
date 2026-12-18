@@ -61,7 +61,7 @@ export const judgeOutputSchema = z.object({
 export const judgeSchema = judgeOutputSchema.extend({
   agreement: z.enum(["agrees", "needs_review", "no_comparison"]),
   model: z.string(),
-  judged_at: z.iso.datetime(),
+  judged_at: z.iso.datetime({ offset: true }),
 });
 export type Judge = z.infer<typeof judgeSchema>;
 
@@ -76,7 +76,7 @@ const suggestionSchema = z.object({
 });
 export const enrichmentSchema = z.object({
   candidate_id: z.uuid(),
-  enriched_at: z.iso.datetime(),
+  enriched_at: z.iso.datetime({ offset: true }),
   github: z.object({
     username: z.string(),
     public_repos: z.number().int().nonnegative().nullable(),
@@ -102,8 +102,8 @@ export const callSchema = z.object({
   callkaro_call_sid: z.string().nullable(),
   mode: callRequestSchema.shape.mode.nullable(),
   status: callStatusSchema,
-  created_at: z.iso.datetime(),
-  ended_at: z.iso.datetime().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+  ended_at: z.iso.datetime({ offset: true }).nullable(),
   transcript: z.string().nullable(),
   recordingUrl: z.string().nullable(),
   call_duration: z.number().nonnegative().nullable(),
@@ -118,7 +118,7 @@ export type Call = z.infer<typeof callSchema>;
 export const latestCallSchema = z.object({
   id: z.uuid(),
   status: callStatusSchema,
-  created_at: z.iso.datetime(),
+  created_at: z.iso.datetime({ offset: true }),
   outcome: outcomeSchema.nullable(),
   technical_score: scoreSchema.nullable(),
   judge_score: scoreSchema.nullable(),
@@ -133,7 +133,7 @@ export const candidateRecordSchema = candidateInputSchema.extend({
   city: text.nullable(),
   github_url: profileUrl.nullable(),
   linkedin_url: profileUrl.nullable(),
-  created_at: z.iso.datetime(),
+  created_at: z.iso.datetime({ offset: true }),
 });
 export type CandidateRecord = z.infer<typeof candidateRecordSchema>;
 export const candidateSchema = candidateRecordSchema.extend({
