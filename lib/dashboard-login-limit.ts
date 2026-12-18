@@ -6,7 +6,9 @@ import { SupabaseRepository } from "./supabase-repository";
 const local = { window: -1, counts: new Map<string, number>() };
 
 export async function allowDashboardLogin(request: Request, password: string, consume: boolean) {
-  const forwarded = process.env.VERCEL === "1" ? request.headers.get("X-Vercel-Forwarded-For")?.trim() : null;
+  const header = process.env.VERCEL === "1"
+    ? "X-Vercel-Forwarded-For" : process.env.DASHBOARD_TRUSTED_CLIENT_IP_HEADER?.trim();
+  const forwarded = header && /^[a-z][a-z0-9-]{0,63}$/i.test(header) ? request.headers.get(header)?.trim() : null;
   const client = forwarded && isIP(forwarded) ? forwarded : "standalone";
   const key = createHmac("sha256", password).update(`hire-right-login:${client}`).digest("hex");
   const { SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: serviceKey } = process.env;

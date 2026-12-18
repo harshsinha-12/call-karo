@@ -94,6 +94,38 @@ describe("outbound call safeguards", () => {
     expect(outbound).not.toHaveBeenCalled();
   });
 
+  it("requires reconfirmation if an edit changes the phone before reserving", async () => {
+    vi.stubEnv("ALLOW_LIVE_CALLS", "true");
+    const correctedPhone = "+12025550198";
+    const earlierCalls = await repo.candidateCalls(candidate.id);
+    const reserve = repo.beginOutboundCall.bind(repo);
+    vi.spyOn(repo, "beginOutboundCall").mockImplementationOnce(async (...args) => {
+      await repo.updateCandidate(candidate.id, { phone: correctedPhone });
+      return reserve(...args);
+    });
+
+    const conflict = await submit("live", true, "edited-applicant");
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ error: { code: "candidate_phone_changed" } });
+    expect(await repo.candidateCalls(candidate.id)).toEqual(earlierCalls);
+    expect(outbound).not.toHaveBeenCalled();
+
+    outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: "confirmed-phone" }));
+    expect((await submit("live", true, "edited-applicant")).status).toBe(200);
+    expect(JSON.parse(String(outbound.mock.calls[0][1]?.body)).to_number).toBe(correctedPhone);
+  });
+
+  it("keeps an existing test replay when a phone edit would now block a fresh test dial", async () => {
+    outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: "original-test" }));
+    const first = await (await submit("test", undefined, "existing-test")).json();
+    await repo.updateCandidate(candidate.id, { phone: testPhone });
+    const replay = await submit("test", undefined, "existing-test");
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual(first);
+    expect((await submit("test", undefined, "fresh-test")).status).toBe(403);
+    expect(outbound).toHaveBeenCalledTimes(1);
+  });
+
   it("returns the pending call ID after provider acceptance when linking times out", async () => {
     vi.stubEnv("ALLOW_LIVE_CALLS", "true");
     outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: fixture.data.callSid }));

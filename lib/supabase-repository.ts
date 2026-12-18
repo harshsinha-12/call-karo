@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { outboundReservationSchema } from "./callkaro";
+import { outboundReservationSchema, type OutboundDialTarget } from "./callkaro";
 import { ingestionSchema, type EndedCall, type WebhookMatch } from "./call-ended";
 import {
   callListItemSchema, callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
@@ -113,9 +113,10 @@ export class SupabaseRepository implements Repository {
     });
   }
 
-  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null) {
+  async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null, target: OutboundDialTarget) {
     return databaseResult(outboundReservationSchema, await this.rpc("begin_outbound_call", {
       target_id: candidateId, call_mode: mode, request_key: key,
+      expected_phone: target.expectedPhone, test_number: target.testNumber,
     }));
   }
 
