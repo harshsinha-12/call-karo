@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Candidate } from "@/lib/contract";
-import { api, ApiError } from "@/lib/ui/api";
+import { api } from "@/lib/ui/api";
+import { runBatch, type BatchResult } from "@/lib/ui/batch";
 import { isToCall } from "@/lib/ui/candidates";
 import { sub } from "@/lib/ui/format";
 import { useData } from "@/components/data-provider";
@@ -13,7 +14,7 @@ import { SegmentedControl } from "@/components/ui/segmented";
 import { Checkbox } from "@/components/ui/toggle";
 import { useToast } from "@/components/ui/toast";
 
-type Result = { state: "queued" } | { state: "failed"; message: string };
+type Result = BatchResult;
 
 export function CallTopDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [running, setRunning] = useState(false);
@@ -26,7 +27,7 @@ export function CallTopDialog({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: boolean) => void }) {
-  const { candidates, settings, refresh } = useData();
+  const { candidates, settings, settingsFailed, retrySettings, refresh } = useData();
   const toast = useToast();
   const [mode, setMode] = useState<"test" | "live">("test");
   const [confirm, setConfirm] = useState(false);
@@ -51,15 +52,8 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
     setBatch(fixed);
     setBusy(true);
     onRunning(true);
-    for (const c of fixed) {
-      if (cancelled.current) break;
-      try {
-        await api.placeCall(c.id, live ? { mode, confirm: true } : { mode });
-        setResults((r) => ({ ...r, [c.id]: { state: "queued" } }));
-      } catch (e) {
-        setResults((r) => ({ ...r, [c.id]: { state: "failed", message: e instanceof ApiError ? e.message : "Failed." } }));
-      }
-    }
+    await runBatch(fixed, api.placeCall, mode, () => cancelled.current,
+      (id, r) => setResults((cur) => ({ ...cur, [id]: r.state === "failed" ? { state: "failed", message: r.message } : r })));
     setBusy(false);
     onRunning(false);
     setConfirm(false);
@@ -74,11 +68,12 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
         options={[{ value: "test", label: "Test calls" }, { value: "live", label: "Live calls", disabled: !liveAllowed }]} />
       <p className="t-small mt-2 text-ink-3">
         {live ? "These are real calls to real people."
-          : !settings ? "Checking settings."
+          : !settings ? (settingsFailed ? "Could not load settings. Calls stay disabled." : "Checking settings.")
           : settings.flags.demo ? "Simulated in demo mode."
-          : settings.testPhoneMasked ? `All ring ${settings.testPhoneMasked} and send each applicant's details to the agent.`
+          : settings.testPhoneMasked ? `All ring ${settings.testPhoneMasked} and send each applicant's real details to the agent as call metadata.`
           : "No test phone is configured on the server."}
       </p>
+      {settingsFailed && <button type="button" onClick={retrySettings} className="t-small-m mt-2 cursor-pointer text-ink underline">Retry loading settings</button>}
       <ul className="mt-4 overflow-hidden rounded-xl border border-line">
         {top.map((c) => {
           const r = results[c.id];

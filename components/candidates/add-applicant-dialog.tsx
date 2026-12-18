@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
-import { candidateInputSchema, type Candidate, type UpdateCandidateRequest } from "@/lib/contract";
+import { candidateInputSchema, type Candidate } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
+import { buildPatch } from "@/lib/ui/batch";
 import { useData } from "@/components/data-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -58,16 +59,9 @@ function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidat
     try {
       let saved;
       if (candidate) {
-        // Send only changed fields. A cleared optional field becomes an explicit null so PATCH removes it.
-        const patch: Record<string, unknown> = {};
-        for (const { key } of FIELDS) {
-          const before = candidate[key] == null ? "" : String(candidate[key]);
-          const after = values[key]?.trim() ?? "";
-          if (before === after) continue;
-          patch[key] = after === "" ? null : parsed.data[key];
-        }
+        const patch = buildPatch(candidate, values, parsed.data);
         if (!Object.keys(patch).length) { onClose(); return; }
-        saved = await api.updateCandidate(candidate.id, patch as UpdateCandidateRequest);
+        saved = await api.updateCandidate(candidate.id, patch);
       } else {
         saved = await api.createCandidate(parsed.data);
       }

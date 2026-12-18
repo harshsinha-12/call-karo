@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from "vitest";
+import { buildPatch, runBatch } from "@/lib/ui/batch";
+
+const ids = ["a", "b", "c"].map((id) => ({ id }));
+
+describe("runBatch", () => {
+  it("dials the frozen list in order and sends confirm only for live", async () => {
+    const place = vi.fn().mockResolvedValue({});
+    const out = await runBatch(ids, place, "live", () => false);
+    expect(Object.keys(out)).toEqual(["a", "b", "c"]);
+    expect(place.mock.calls.map((c) => c[0])).toEqual(["a", "b", "c"]);
+    expect(place.mock.calls[0][1]).toEqual({ mode: "live", confirm: true });
+    const test = vi.fn().mockResolvedValue({});
+    await runBatch(ids, test, "test", () => false);
+    expect(test.mock.calls[0][1]).toEqual({ mode: "test" });
+  });
+
+  it("checks the cancel flag before every dial", async () => {
+    let stop = false;
+    const place = vi.fn(async () => { stop = true; });
+    const out = await runBatch(ids, place, "live", () => stop);
+    expect(place).toHaveBeenCalledTimes(1);
+    expect(Object.keys(out)).toEqual(["a"]);
+  });
+
+  it("is unaffected by later changes to the source list (snapshot)", async () => {
+    const source = [{ id: "a" }, { id: "b" }];
+    const frozen = [...source];
+    const place = vi.fn(async () => { source.splice(0, source.length, { id: "z" }); });
+    const out = await runBatch(frozen, place, "live", () => false);
+    expect(Object.keys(out)).toEqual(["a", "b"]);
+  });
+
+  it("records a failure and keeps going", async () => {
+    const place = vi.fn().mockRejectedValueOnce(new Error("rate limited")).mockResolvedValue({});
+    const out = await runBatch(ids, place, "test", () => false);
+    expect(out.a).toEqual({ state: "failed", message: "rate limited" });
+    expect(out.b).toEqual({ state: "queued" });
+  });
+});
+
+describe("buildPatch", () => {
+  const before = { name: "A", phone: "+12025550100", college: "X", graduation_year: 2026, city: "Pune", github_url: "https://github.com/a", linkedin_url: null };
+  it("omits unchanged fields and sends null for cleared ones", () => {
+    const patch = buildPatch(before, { name: "A", phone: "+12025550100", college: "", graduation_year: "", city: "Pune", github_url: "", linkedin_url: "" },
+      { name: "A", phone: "+12025550100" });
+    expect(patch).toEqual({ college: null, graduation_year: null, github_url: null });
+  });
+  it("sends the parsed value for edits", () => {
+    const patch = buildPatch(before, { name: "A", phone: "+12025550100", college: "X", graduation_year: "2027", city: "Pune", github_url: "https://github.com/a", linkedin_url: "https://linkedin.com/in/a" },
+      { graduation_year: 2027, linkedin_url: "https://linkedin.com/in/a" });
+    expect(patch).toEqual({ graduation_year: 2027, linkedin_url: "https://linkedin.com/in/a" });
+  });
+});

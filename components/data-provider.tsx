@@ -5,6 +5,8 @@ import { api, ApiError } from "@/lib/ui/api";
 
 type State = {
   settings: SettingsResponse | null;
+  settingsFailed: boolean;
+  retrySettings: () => void;
   candidates: Candidate[] | null;
   error: string | null;
   refresh: () => Promise<void>;
@@ -21,6 +23,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  const loadSettings = useCallback(() => {
+    api.settings().then(setSettings).catch(() => { setSettings(null); setSettingsFailed(true); });
+  }, []);
+  const retrySettings = useCallback(() => { setSettingsFailed(false); loadSettings(); }, [loadSettings]);
 
   const refresh = useCallback(async () => {
     try {
@@ -32,10 +39,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    api.settings().then(setSettings).catch(() => setSettings(null));
+    loadSettings();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
-  }, [refresh]);
+  }, [refresh, loadSettings]);
 
   // Calls can finish while the user is elsewhere, so keep summaries fresh.
   const inFlight = candidates?.some((c) => [c.latestCall, c.latestLiveCall, c.latestTestCall].some((l) => l && (l.status === "pending" || l.status === "queued"))) ?? false;
@@ -51,6 +58,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
   }, [refresh]);
 
-  const value = useMemo(() => ({ settings, candidates, error, refresh }), [settings, candidates, error, refresh]);
+  const value = useMemo(() => ({ settings, settingsFailed, retrySettings, candidates, error, refresh }), [settings, settingsFailed, retrySettings, candidates, error, refresh]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

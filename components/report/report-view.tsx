@@ -136,7 +136,7 @@ export function ReportView({ id }: { id: string }) {
             <p className="t-body mb-4 mt-1 text-ink-3">{testCalls.length ? "Test calls are listed below and never count as results." : "Place a call to get a screening report."}</p>
             <Button variant="primary" onClick={() => setCallOpen(true)}>Call</Button>
           </Card>
-          {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} />}
+          {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} canCheck={!!flags?.enrichment} />}
         </div>
       ) : (
         <>
@@ -253,7 +253,7 @@ export function ReportView({ id }: { id: string }) {
               </div>
             </Card>
 
-            {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} />}
+            {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} canCheck={!!flags?.enrichment} />}
           </div>
         </div>
         </>
@@ -351,8 +351,8 @@ function Transcript({ text }: { text: string }) {
   );
 }
 
-function PriorityCard({ detail, priority, enriching, onEnrich }: {
-  detail: CandidateDetail; priority: CandidateDetail["priority"]; enriching: boolean; onEnrich: () => void;
+function PriorityCard({ detail, priority, enriching, onEnrich, canCheck }: {
+  detail: CandidateDetail; priority: CandidateDetail["priority"]; enriching: boolean; onEnrich: () => void; canCheck: boolean;
 }) {
   const hasProfile = !!(detail.github_url || detail.linkedin_url);
   return (
@@ -394,8 +394,8 @@ function PriorityCard({ detail, priority, enriching, onEnrich }: {
         </>
       ) : (
         <div className="mt-3">
-          <p className="t-small text-ink-3">{hasProfile ? "Not checked yet." : "Add a GitHub or LinkedIn profile to score priority."}</p>
-          {hasProfile && <Button className="mt-3" loading={enriching} onClick={onEnrich}>Check profile</Button>}
+          <p className="t-small text-ink-3">{hasProfile ? (canCheck ? "Not checked yet." : "No seeded priority for this applicant.") : "Add a GitHub or LinkedIn profile to score priority."}</p>
+          {hasProfile && canCheck && <Button className="mt-3" loading={enriching} onClick={onEnrich}>Check profile</Button>}
         </div>
       )}
     </Card>

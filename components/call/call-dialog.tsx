@@ -30,7 +30,7 @@ const POLL_MS = 3000;
 const POLL_LIMIT_MS = 90_000;
 
 function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose: () => void; onPlaced?: () => void }) {
-  const { settings } = useData();
+  const { settings, settingsFailed, retrySettings } = useData();
   const toast = useToast();
   const liveAllowed = settings?.flags.liveCalls ?? false;
   const [mode, setMode] = useState<"test" | "live">("test");
@@ -106,12 +106,12 @@ function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose
           <Phone className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
           <div>
             <div className="t-body-m">
-              {!settings ? "Checking settings" : demo ? "Simulated call, no phone rings" : testTarget ? `Rings your phone: ${testTarget}` : "No test phone configured"}
+              {!settings ? (settingsFailed ? "Could not load settings" : "Checking settings") : demo ? "Simulated call, no phone rings" : testTarget ? `Rings your phone: ${testTarget}` : "No test phone configured"}
             </div>
             <div className="t-small mt-0.5 text-ink-3">
-              {!settings ? "Place call unlocks once settings load."
+              {!settings ? (settingsFailed ? "Calls stay disabled until settings load." : "Place call unlocks once settings load.")
                 : demo ? "Demo mode records a fake call."
-                : testTarget ? "The applicant is never contacted. The agent still gets this applicant's details."
+                : testTarget ? "The applicant is never contacted. This applicant's real details are sent to the agent as call metadata."
                 : "Set TEST_PHONE_NUMBER on the server to place test calls."}
             </div>
           </div>
@@ -137,6 +137,7 @@ function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose
           </Checkbox>
         </div>
       )}
+      {settingsFailed && <button type="button" onClick={retrySettings} className="t-small-m mt-2 cursor-pointer text-ink underline">Retry loading settings</button>}
       {error && <p role="alert" className="t-small mt-3 text-bad">{error}</p>}
 
       <div className="mt-5 flex items-center justify-end gap-2">
