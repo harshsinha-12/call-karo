@@ -29,7 +29,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-The demo runs without provider credentials. Protected routes still need `DASHBOARD_PASSWORD`. `.env.example` sets the obviously fake value `demo-only-not-a-secret` for local demos, so open `/login`, enter it, and view 12 fake applicants. Scripts can use HTTP Basic with username `hr` on `http://localhost:3000/api/candidates`. Seeded interviews include scores, per-question evidence, example profiles and a generated placeholder recording at `/demo/placeholder.wav`. The recording is a short tone and contains no interview audio. One call is labeled Test. Demo profile data uses no provider quota. Candidate changes and call records are in memory and reset when the server process restarts. Test calls are simulated in demo mode, including when no test phone is configured. Both demo mode and the absence of Supabase configuration select the memory repository.
+The example environment sets `DEMO_MODE=true`, `JUDGE_ENABLED=true`, and `ALLOW_LIVE_CALLS=false`. Protected routes need `DASHBOARD_PASSWORD`. `.env.example` sets the obviously fake value `demo-only-not-a-secret` for local demos, so open `/login`, enter it, and view 12 fake applicants. The seeded judge results and enrichment display without provider credentials. To judge newly ingested demo calls, set `OPENAI_API_KEY` and `OPENAI_JUDGE_MODEL`. A Vercel demo also needs Supabase credentials for the shared judge cap, while `DEMO_MODE=true` keeps the applicant records in memory. Scripts can use HTTP Basic with username `hr` on `http://localhost:3000/api/candidates`. Seeded interviews include scores, per-question evidence, example profiles and a generated placeholder recording at `/demo/placeholder.wav`. The recording is a short tone and contains no interview audio. One call is labeled Test. Demo LinkedIn URLs use the reserved `example.invalid` domain and demo profile data uses no provider quota. Candidate changes and call records are in memory and reset when the server process restarts. Test calls are simulated in demo mode, including when no test phone is configured. Both demo mode and the absence of Supabase configuration select the memory repository.
 
 To replay the fake webhook locally, set a local `CALLKARO_WEBHOOK_SECRET`, and restart the dev server. Run `npm run webhook:sample` twice. Both responses should be HTTP 200. The seeded Aarav Sample record should have one call for `fixture-call-ended`. For a different dev-server port, run `npm run webhook:sample -- 3100`.
 
@@ -77,7 +77,7 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 
 ## Configure Supabase and Vercel
 
-1. Open your Supabase project's SQL Editor. Run the SQL files in [supabase/migrations](supabase/migrations) in filename order, one file at a time. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
+1. Open your Supabase project's SQL Editor. Apply the ordered migrations listed below, starting with the first one your project has yet to apply. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
 2. Add the variables below to the Vercel deployment environment you plan to use. Set `DEMO_MODE=false`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `DASHBOARD_PASSWORD` to enable persistence and dashboard authentication. Keep credentials server-side.
 3. Deploy the app and visit `/dashboard` over HTTPS. Sign in with `DASHBOARD_PASSWORD`. HTTP clients can use Basic authentication with username `hr` and the same password. Webhook requests authenticate with their own header.
 4. Add applicants using `POST /api/candidates`. Provide E.164 numbers and optional applicant-submitted profile URLs.
@@ -93,13 +93,31 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 | `CALLKARO_WEBHOOK_SECRET` | Empty | Shared secret for the `X-CallKaro-Webhook-Secret` header. |
 | `TEST_PHONE_NUMBER` | Empty | E.164 number controlled by the team for test calls. Example reserved placeholder `+12025550199`. |
 | `ALLOW_LIVE_CALLS` | `false` | `true` enables confirmed live calls in persistent mode. |
-| `JUDGE_ENABLED` | `false` | `true` enables background judging and authenticated manual reruns, including in demo mode. |
+| `JUDGE_ENABLED` | `false` when unset | `true` enables background judging and authenticated manual reruns. The demo example sets `true`. |
 | `JUDGE_DAILY_CAP` | `30` | Paid judge attempts per UTC day, shared by webhook and manual runs. `0` blocks paid runs. |
 | `OPENAI_API_KEY` | Empty | Server-side key for the OpenAI Responses API. |
 | `OPENAI_JUDGE_MODEL` | Empty | OpenAI model ID with strict structured output support. |
-| `ENRICHMENT_ENABLED` | `false` | `true` enables GitHub enrichment in persistent mode. |
+| `ENRICHMENT_ENABLED` | `false` | `true` enables GitHub and LinkedIn enrichment in persistent mode. |
 | `MONID_API_KEY` | Empty | Server-only Monid REST API key. |
 | `MONID_DAILY_CAP` | `50` | Monid `/v1/run` attempts per UTC day across the database. `0` allows existing cached results only. |
+
+Next.js sets `NODE_ENV=production` for production builds, which enables the Secure cookie attribute. Vercel provides `VERCEL=1`, which selects hosted budget handling. These are runtime settings, separate from the variables you configure above.
+
+## Supabase migrations in order
+
+1. [`20261218000100_screening.sql`](supabase/migrations/20261218000100_screening.sql)
+2. [`20261218000200_outbound.sql`](supabase/migrations/20261218000200_outbound.sql)
+3. [`20261218000300_webhook.sql`](supabase/migrations/20261218000300_webhook.sql)
+4. [`20261218000400_judge.sql`](supabase/migrations/20261218000400_judge.sql)
+5. [`20261218000500_enrichment_budget.sql`](supabase/migrations/20261218000500_enrichment_budget.sql)
+6. [`20261218000600_call_rate_limit.sql`](supabase/migrations/20261218000600_call_rate_limit.sql)
+7. [`20261218000700_screening_review.sql`](supabase/migrations/20261218000700_screening_review.sql)
+8. [`20261218000800_call_mode_summaries.sql`](supabase/migrations/20261218000800_call_mode_summaries.sql)
+9. [`20261218000900_outbound_idempotency.sql`](supabase/migrations/20261218000900_outbound_idempotency.sql)
+10. [`20261218001000_linkedin_enrichment.sql`](supabase/migrations/20261218001000_linkedin_enrichment.sql)
+11. [`20261218001100_judge_budget.sql`](supabase/migrations/20261218001100_judge_budget.sql)
+12. [`20261218001200_call_list_candidate_edits.sql`](supabase/migrations/20261218001200_call_list_candidate_edits.sql)
+13. [`20261218001300_dashboard_login_limits.sql`](supabase/migrations/20261218001300_dashboard_login_limits.sql)
 
 ## Connect CallKaro
 
