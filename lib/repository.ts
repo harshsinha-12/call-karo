@@ -5,7 +5,7 @@ import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
 import type { Call, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment } from "./contract";
-import { demoCalls, demoCandidates } from "./seed";
+import { demoCalls, demoCandidates, demoEnrichments } from "./seed";
 import { featureFlags } from "./env";
 import { SupabaseRepository } from "./supabase-repository";
 
@@ -61,6 +61,9 @@ export class MemoryRepository implements Repository {
   constructor(candidates = demoCandidates, calls = demoCalls) {
     this.candidates = structuredClone(candidates);
     this.calls = structuredClone(calls);
+    if (candidates === demoCandidates) {
+      for (const enrichment of structuredClone(demoEnrichments)) this.enrichments.set(enrichment.candidate_id, enrichment);
+    }
   }
 
   async listCandidates() {

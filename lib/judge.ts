@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { judgeOutputSchema, type Call, type Judge, type PostCall } from "./contract";
+import { judgeOutputSchema, questionEvidenceSchema, scoreSchema, type Call, type Judge, type PostCall } from "./contract";
 import { HttpError } from "./http";
 import { reserveJudgeAttempt } from "./judge-limits";
 import type { Repository } from "./repository";
@@ -16,10 +16,13 @@ Communication scores: 0 no answer to assess, 1 reasoning is unclear, 2 major rea
 3 understandable reasoning, 4 clear and structured reasoning, 5 precise and well-structured reasoning.
 Never score accent, gender, college brand, language choice or fluency, or personal details.
 Assess Hindi, English, and Hinglish by content. Use no_decision if there is insufficient interview evidence.
-Provide one evidence item per technical question when possible. Use a short verbatim quote or null
+Provide one evidence item per technical question when possible and score that answer using the technical scale. Use a short verbatim quote or null
 if there is no suitable quote. Do not quote personal identifiers. Confidence measures evidence quality from 0 to 1.`;
 
-const outputFormat = z.toJSONSchema(judgeOutputSchema, { target: "draft-7" });
+const modelOutputSchema = judgeOutputSchema.extend({
+  evidence: z.array(questionEvidenceSchema.omit({ agent_score: true }).extend({ judge_score: scoreSchema })).max(10),
+});
+const outputFormat = z.toJSONSchema(modelOutputSchema, { target: "draft-7" });
 delete outputFormat.$schema;
 
 const responseSchema = z.object({
@@ -72,7 +75,7 @@ async function requestJudgment(transcript: string, { apiKey, model }: ReturnType
     const message = result.output.filter((item) => item.type === "message").flatMap((item) => item.content ?? []);
     const body = message.filter((item) => item.type === "output_text").map((item) => item.text ?? "").join("");
     if (message.some((item) => item.type === "refusal")) throw new Error("Model returned a refusal");
-    const output = judgeOutputSchema.parse(JSON.parse(body));
+    const output = modelOutputSchema.parse(JSON.parse(body));
     const normalizedTranscript = transcript.replace(/\s+/g, " ");
     return {
       model,
@@ -80,6 +83,7 @@ async function requestJudgment(transcript: string, { apiKey, model }: ReturnType
         ...output,
         evidence: output.evidence.map((entry) => ({
           ...entry,
+          agent_score: null,
           quote: entry.quote && normalizedTranscript.includes(entry.quote.replace(/\s+/g, " ")) ? entry.quote : null,
         })),
       },

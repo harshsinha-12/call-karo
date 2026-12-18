@@ -11,7 +11,7 @@ const openai = vi.fn<typeof fetch>();
 const auth = { Authorization: `Basic ${Buffer.from("hr:fixture-passcode").toString("base64")}` };
 const output = {
   technical_score: 2, communication_score: 3, recommendation: "maybe",
-  evidence: [{ question: "Detect a cycle", quote: "This quote is absent.", assessment: "Incomplete reasoning" }],
+  evidence: [{ question: "Detect a cycle", quote: "This quote is absent.", assessment: "Incomplete reasoning", judge_score: 2 }],
   confidence: 0.8,
 };
 
@@ -63,7 +63,7 @@ describe("transcript judge", () => {
     const response = await POST(request, context);
     expect(response.status).toBe(200);
     const result = await response.json();
-    expect(result).toMatchObject({ technical_score: 2, agreement: "needs_review", evidence: [{ quote: null }] });
+    expect(result).toMatchObject({ technical_score: 2, agreement: "needs_review", evidence: [{ quote: null, agent_score: null, judge_score: 2 }] });
 
     const [url, options] = openai.mock.calls[0];
     const body = JSON.parse(String(options?.body));

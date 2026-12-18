@@ -1,4 +1,5 @@
-import type { Call, CandidateRecord, PostCall } from "./contract";
+import type { Call, CandidateRecord, Enrichment, PostCall, QuestionEvidence } from "./contract";
+import { combinePriorities, computeLinkedInPriority, computePriority } from "./priority";
 
 export const emptyPostCall: PostCall = {
   call_outcome: null, interview_completed: null, language_used: null, callback_time: null,
@@ -31,19 +32,33 @@ export const demoCandidates: CandidateRecord[] = names.map((name, index) => ({
 
 const outcomes = [
   "completed", "partial", "completed", "wrong_number", "callback_requested",
-  "not_interested", "no_response", "dropped", "completed", "completed",
+  "not_interested", "no_response", "dropped", "completed", "completed", "completed",
 ] as const;
-const scores = [5, 2, 4, null, null, null, null, null, 1, 3] as const;
+const scores = [5, 2, 4, null, null, null, null, null, 1, 3, 4] as const;
 const languages = ["english", "hindi", "hinglish"] as const;
 
 export const demoCalls: Call[] = outcomes.map((outcome, index) => {
   const score = scores[index];
+  const needsReview = index === 2;
+  const judgeScore = needsReview ? 2 : score;
+  const answers = [
+    { question: "How would you detect a cycle in a linked list?", quote: "I would move two pointers at different speeds." },
+    { question: "What would you check before adding an index?", quote: "I would inspect the query plan and weigh the read speed against write cost." },
+  ];
+  const evidence: QuestionEvidence[] = score !== null && judgeScore !== null ? answers.map((answer) => ({
+    ...answer, assessment: needsReview ? "The answer needs more detail to support the platform score." : "The answer supports the fictional assessment.",
+    agent_score: score, judge_score: judgeScore,
+  })) : [];
   const post_call: PostCall = {
     ...emptyPostCall,
     call_outcome: outcome,
     interview_completed: outcome === "completed",
     language_used: outcome === "no_response" ? null : languages[index % languages.length],
     technical_score: score,
+    project_ownership: score === null ? null : score >= 4 ? "strong" : score >= 2 ? "some" : "weak",
+    notice_period: score === null ? null : index % 2 ? "30 days" : "Available immediately",
+    notice_period_days: score === null ? null : index % 2 ? 30 : 0,
+    evidence: evidence.length ? evidence.map(({ quote }) => quote ?? "") : null,
     communication_score: score === null ? null : 3 + index % 3,
     recommendation: score === null ? "no_decision" : score >= 4 ? "shortlist" : score >= 2 ? "maybe" : "reject",
     callback_time: outcome === "callback_requested" ? "Tomorrow after 16:00 IST" : null,
@@ -51,10 +66,41 @@ export const demoCalls: Call[] = outcomes.map((outcome, index) => {
   };
   return {
     id: id("9000", index), candidate_id: demoCandidates[index].id,
-    callkaro_call_sid: `demo-call-${index + 1}`, mode: "live", status: "ended",
-    created_at: date(index + 2), ended_at: date(index + 2), transcript: null,
-    recordingUrl: null, call_duration: score === null ? 15 : 300,
+    callkaro_call_sid: `demo-call-${index + 1}`, mode: index === 10 ? "test" : "live", status: "ended",
+    created_at: date(index + 2), ended_at: date(index + 2),
+    transcript: evidence.length ? evidence.map(({ question, quote }) => `Agent: ${question}\nApplicant: ${quote}`).join("\n") : null,
+    recordingUrl: score === null ? null : "/demo/placeholder.wav", call_duration: score === null ? 15 : 300,
     hangup_reason: outcome === "callback_requested" ? "busy" : null,
-    post_call, raw_post_call: post_call, judge: null, judge_error: null,
+    post_call, raw_post_call: post_call,
+    judge: judgeScore === null ? null : {
+      technical_score: judgeScore, communication_score: post_call.communication_score ?? 0,
+      recommendation: needsReview ? "maybe" : post_call.recommendation ?? "no_decision",
+      agreement: needsReview ? "needs_review" : "agrees",
+      model: "fictional-demo", judged_at: date(index + 2), confidence: needsReview ? 0.7 : 0.86, evidence,
+    },
+    judge_error: null,
   };
 });
+
+export const demoEnrichments: Enrichment[] = demoCandidates
+  .filter((candidate) => demoCalls.some((call) => call.candidate_id === candidate.id && call.judge))
+  .map((candidate, index) => {
+    const github = {
+      username: `fictional-demo-${index + 1}`, public_repos: 4 + index * 2,
+      followers: 2 + index, has_bio: true, updated_at: date(index + 1),
+    };
+    const linkedin = {
+      profile_url: `https://example.invalid/in/fictional-demo-${index + 1}`,
+      headline: "Software Developer", current_role: "Software Developer",
+      years_experience: index + 1, education_present: true,
+    };
+    const priority = combinePriorities(computePriority(github, true), computeLinkedInPriority(linkedin));
+    return {
+      candidate_id: candidate.id, enriched_at: date(index + 1), github, linkedin,
+      suggested: {
+        city: candidate.city ? null : { value: "Pune", source: "github", verified: false },
+        college: candidate.college ? null : { value: "Example Technical College", source: "linkedin", verified: false },
+      },
+      priority_score: priority.score, priority_reasons: priority.reasons,
+    };
+  });
