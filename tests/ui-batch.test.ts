@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildPatch, runBatch } from "@/lib/ui/batch";
+import { buildPatch, keepKeyAfter, PHONE_CHANGED, runBatch } from "@/lib/ui/batch";
 
 const ids = ["a", "b", "c"].map((id) => ({ id }));
 
@@ -50,5 +50,32 @@ describe("buildPatch", () => {
     const patch = buildPatch(before, { name: "A", phone: "+12025550100", college: "X", graduation_year: "2027", city: "Pune", github_url: "https://github.com/a", linkedin_url: "https://linkedin.com/in/a" },
       { graduation_year: 2027, linkedin_url: "https://linkedin.com/in/a" });
     expect(patch).toEqual({ graduation_year: 2027, linkedin_url: "https://linkedin.com/in/a" });
+  });
+});
+
+describe("phone_changed and idempotency", () => {
+  it("stops the batch on phone_changed and never dials later applicants", async () => {
+    const place = vi.fn(async (id: string) => {
+      if (id === "b") throw Object.assign(new Error("x"), { status: 409, code: "phone_changed" });
+    });
+    const out = await runBatch(ids, place, "live", () => false);
+    expect(place.mock.calls.map((c) => c[0])).toEqual(["a", "b"]);
+    expect(out.c).toBeUndefined();
+    expect(out.b).toMatchObject({ state: "failed", code: "phone_changed", message: PHONE_CHANGED });
+  });
+
+  it("sends a distinct valid Idempotency-Key per dial", async () => {
+    const place = vi.fn().mockResolvedValue({});
+    await runBatch(ids, place, "test", () => false);
+    const keys = place.mock.calls.map((c) => c[2] as string);
+    expect(new Set(keys).size).toBe(3);
+    for (const k of keys) expect(k).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
+  });
+
+  it("keeps the key only for network and server errors", () => {
+    expect(keepKeyAfter({ status: 0 })).toBe(true);
+    expect(keepKeyAfter({ status: 503 })).toBe(true);
+    expect(keepKeyAfter({ status: 409 })).toBe(false);
+    expect(keepKeyAfter({ status: 429 })).toBe(false);
   });
 });

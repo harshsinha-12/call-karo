@@ -1,14 +1,27 @@
 import type { CallRequest, Candidate, UpdateCandidateRequest } from "@/lib/contract";
 
-export type BatchResult = { state: "queued" } | { state: "failed"; message: string };
+export type BatchResult = { state: "queued" } | { state: "failed"; message: string; code?: string };
+
+export const PHONE_CHANGED = "This applicant's phone number changed. Review the details and try again.";
+
+export const newDialKey = () => `dial-${crypto.randomUUID()}`;
 
 /**
- * Dials a frozen list one by one. `cancelled` is checked before EVERY dial, so a stop
+ * A key is reused only when retrying the same action after an unknown outcome (network failure or 5xx).
+ * Any definite answer, including 409 phone_changed, ends the action so the next click gets a fresh key.
+ */
+export function keepKeyAfter(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 0 || (typeof status === "number" && status >= 500);
+}
+
+/**
+ * Dials a frozen list one by one, one fresh Idempotency-Key per dial. A 409 phone_changed stops the whole batch. `cancelled` is checked before EVERY dial, so a stop
  * request never lets another call go out. Returns results keyed by candidate id.
  */
 export async function runBatch(
   batch: readonly Pick<Candidate, "id">[],
-  place: (id: string, body: CallRequest) => Promise<unknown>,
+  place: (id: string, body: CallRequest, idempotencyKey?: string) => Promise<unknown>,
   mode: "test" | "live",
   cancelled: () => boolean,
   onResult?: (id: string, r: BatchResult) => void,
@@ -18,13 +31,15 @@ export async function runBatch(
     if (cancelled()) break;
     let r: BatchResult;
     try {
-      await place(id, mode === "live" ? { mode, confirm: true } : { mode });
+      await place(id, mode === "live" ? { mode, confirm: true } : { mode }, newDialKey());
       r = { state: "queued" };
     } catch (e) {
-      r = { state: "failed", message: e instanceof Error ? e.message : "Failed." };
+      const code = (e as { code?: string } | null)?.code;
+      r = { state: "failed", code, message: code === "phone_changed" ? PHONE_CHANGED : e instanceof Error ? e.message : "Failed." };
     }
     out[id] = r;
     onResult?.(id, r);
+    if (r.state === "failed" && r.code === "phone_changed") break;
   }
   return out;
 }

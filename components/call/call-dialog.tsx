@@ -5,6 +5,7 @@ import { Phone } from "lucide-react";
 import type { Candidate, CandidateDetail } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { maskPhone } from "@/lib/ui/format";
+import { keepKeyAfter, newDialKey, PHONE_CHANGED } from "@/lib/ui/batch";
 import { useData } from "@/components/data-provider";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -14,13 +15,13 @@ import { Checkbox } from "@/components/ui/toggle";
 import { useToast } from "@/components/ui/toast";
 
 type Person = Candidate | CandidateDetail;
-type Props = { open: boolean; candidate: Person | null; onClose: () => void; onPlaced?: () => void };
+type Props = { open: boolean; candidate: Person | null; onClose: () => void; onPlaced?: () => void; onRefresh?: () => void };
 
-export function CallDialog({ open, candidate, onClose, onPlaced }: Props) {
+export function CallDialog({ open, candidate, onClose, onPlaced, onRefresh }: Props) {
   return (
     <Dialog open={open && !!candidate} onClose={onClose} title={`Call ${candidate?.name ?? "applicant"}`}
       description="HireRight SDE Screener runs the first-round interview and reports back here.">
-      {candidate && <CallBody candidate={candidate} onClose={onClose} onPlaced={onPlaced} />}
+      {candidate && <CallBody candidate={candidate} onClose={onClose} onPlaced={onPlaced} onRefresh={onRefresh} />}
     </Dialog>
   );
 }
@@ -29,8 +30,11 @@ type Phase = { kind: "form" } | { kind: "placing" } | { kind: "placed"; callId: 
 const POLL_MS = 3000;
 const POLL_LIMIT_MS = 90_000;
 
-function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose: () => void; onPlaced?: () => void }) {
-  const { settings, settingsFailed, retrySettings } = useData();
+function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candidate: Person; onClose: () => void; onPlaced?: () => void; onRefresh?: () => void }) {
+  const { settings, settingsFailed, retrySettings, candidates, refresh } = useData();
+  // Prefer the freshest copy so details shown here match what the server will use.
+  const candidate: Person = candidates?.find((c) => c.id === initial.id) ?? initial;
+  const dialKey = useRef<string | null>(null);
   const toast = useToast();
   const liveAllowed = settings?.flags.liveCalls ?? false;
   const [mode, setMode] = useState<"test" | "live">("test");
@@ -49,12 +53,22 @@ function CallBody({ candidate, onClose, onPlaced }: { candidate: Person; onClose
     setPhase({ kind: "placing" });
     setError(null);
     try {
-      const res = await api.placeCall(candidate.id, live ? { mode, confirm: true } : { mode });
+      dialKey.current ??= newDialKey();
+      const res = await api.placeCall(candidate.id, live ? { mode, confirm: true } : { mode }, dialKey.current);
+      dialKey.current = null;
       toast("success", live ? "Live call placed." : "Test call placed.");
       placed.current?.();
       setPhase({ kind: "placed", callId: res.callId, status: res.status, waited: false });
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Could not place the call.";
+      if (!keepKeyAfter(e)) dialKey.current = null;
+      const changed = e instanceof ApiError && e.code === "phone_changed";
+      const message = changed ? PHONE_CHANGED : e instanceof ApiError ? e.message : "Could not place the call.";
+      if (changed) {
+        // Nothing was dialed. Reload the applicant and make the user confirm again.
+        setConfirm(false);
+        void refresh();
+        onRefresh?.();
+      }
       setError(message);
       toast("error", message);
       setPhase({ kind: "form" });

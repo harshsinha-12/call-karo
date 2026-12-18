@@ -262,7 +262,7 @@ export function ReportView({ id }: { id: string }) {
       {testCalls.length > 0 && <TestCalls calls={testCalls} />}
       {otherCalls.length > 0 && <OtherCalls calls={otherCalls} />}
 
-      <CallDialog open={callOpen} candidate={detail} onClose={() => setCallOpen(false)} onPlaced={() => { void load(); void refresh(); }} />
+      <CallDialog open={callOpen} candidate={detail} onClose={() => setCallOpen(false)} onPlaced={() => { void load(); void refresh(); }} onRefresh={() => void load()} />
     </div>
   );
 }

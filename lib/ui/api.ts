@@ -44,8 +44,10 @@ export const api = {
   calls: () => request("/api/calls", z.array(callListItemSchema)),
   updateCandidate: (id: string, patch: UpdateCandidateRequest) =>
     request(`/api/candidates/${id}`, candidateDetailSchema, { method: "PATCH", body: JSON.stringify(patch) }),
-  placeCall: (id: string, body: CallRequest) =>
-    request(`/api/candidates/${id}/call`, callResponseSchema, { method: "POST", body: JSON.stringify(body) }),
+  placeCall: (id: string, body: CallRequest, idempotencyKey?: string) =>
+    request(`/api/candidates/${id}/call`, callResponseSchema, {
+      method: "POST", body: JSON.stringify(body), headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    }),
   call: (id: string) => request(`/api/calls/${id}`, callSchema),
   enrich: (id: string) => request(`/api/candidates/${id}/enrich`, enrichmentSchema, { method: "POST" }),
   judge: (id: string) => request(`/api/calls/${id}/judge`, judgeSchema, { method: "POST" }),

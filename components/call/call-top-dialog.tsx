@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Candidate } from "@/lib/contract";
 import { api } from "@/lib/ui/api";
-import { runBatch, type BatchResult } from "@/lib/ui/batch";
+import { PHONE_CHANGED, runBatch, type BatchResult } from "@/lib/ui/batch";
 import { isToCall } from "@/lib/ui/candidates";
 import { sub } from "@/lib/ui/format";
 import { useData } from "@/components/data-provider";
@@ -34,6 +34,7 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Record<string, Result>>({});
   const [batch, setBatch] = useState<Candidate[] | null>(null);
+  const [stopped, setStopped] = useState<string | null>(null);
   const cancelled = useRef(false);
   useEffect(() => { cancelled.current = false; return () => { cancelled.current = true; }; }, []);
   const live = mode === "live";
@@ -52,13 +53,24 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
     setBatch(fixed);
     setBusy(true);
     onRunning(true);
-    await runBatch(fixed, api.placeCall, mode, () => cancelled.current,
-      (id, r) => setResults((cur) => ({ ...cur, [id]: r.state === "failed" ? { state: "failed", message: r.message } : r })));
+    const out = await runBatch(fixed, api.placeCall, mode, () => cancelled.current,
+      (id, r) => setResults((cur) => ({ ...cur, [id]: r })));
     setBusy(false);
     onRunning(false);
     setConfirm(false);
+    const phoneChanged = Object.values(out).some((r) => r.state === "failed" && r.code === "phone_changed");
+    if (phoneChanged) setStopped(PHONE_CHANGED);
     await refresh();
-    toast("info", "Calls placed. Reports appear as calls end.");
+    if (phoneChanged) toast("error", PHONE_CHANGED);
+    else toast("info", "Calls placed. Reports appear as calls end.");
+  }
+
+  // Start over with a fresh list and a fresh confirmation.
+  function reset() {
+    setBatch(null);
+    setResults({});
+    setStopped(null);
+    setConfirm(false);
   }
 
   if (!top.length) return <p className="t-body text-ink-3">Nobody is waiting for a call.</p>;
@@ -87,11 +99,13 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
               {r?.state === "queued" && <Chip tone="good">Placed</Chip>}
               {r?.state === "failed" && <span className="t-small max-w-[180px] text-right text-bad">{r.message}</span>}
               {!r && busy && <Chip tone="warn">Waiting</Chip>}
+              {!r && stopped && !busy && <Chip>Not called</Chip>}
             </li>
           );
         })}
       </ul>
-      {live && !done && (
+      {stopped && <p role="alert" className="t-small mt-3 rounded-lg bg-bad-soft px-3.5 py-2.5 text-bad">{stopped} Remaining applicants were not called.</p>}
+      {live && !done && !stopped && (
         <div className="mt-4">
           <Checkbox id="confirm-top" checked={confirm} onChange={setConfirm}>
             I confirm these applicants applied for this role and expect a call from HireRight Tech.
@@ -99,8 +113,9 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
         </div>
       )}
       <div className="mt-5 flex justify-end gap-2">
-        {!busy && <Button variant="ghost" onClick={onClose}>{done ? "Close" : "Cancel"}</Button>}
-        {!done && (
+        {!busy && <Button variant="ghost" onClick={onClose}>{done || stopped ? "Close" : "Cancel"}</Button>}
+        {stopped && <Button variant="primary" onClick={reset}>Review and retry</Button>}
+        {!done && !stopped && (
           <Button variant="primary" onClick={run} loading={busy} disabled={(live && !confirm) || (!live && !testReady) || (live && !liveAllowed)}>
             {live ? `Place ${top.length} live calls` : `Place ${top.length} test calls`}
           </Button>
