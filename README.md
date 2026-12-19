@@ -59,7 +59,7 @@ npm run dev                  # http://localhost:3000 (landing), /login, /dashboa
 | `/` | Public landing page |
 | `/login` | Passcode sign in, then redirects to `/dashboard` |
 | `/dashboard` | Candidates: stats, filters, search, sort, ranked table, Add applicant, Call top 3 |
-| `/dashboard/candidates/[id]` | Report: summary, recording player, evidence, scores, confirmed details, call priority |
+| `/dashboard/candidates/[id]` | Report: summary, recording player and download, evidence, scores, confirmed details, call priority |
 | `/dashboard/calls` | Every call, newest first |
 | `/dashboard/settings` | Agent name, feature flags, Monid enrichment switch, masked test phone, webhook URL |
 
