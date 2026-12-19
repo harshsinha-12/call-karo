@@ -7,6 +7,7 @@ import { api, ApiError } from "@/lib/ui/api";
 import { maskPhone } from "@/lib/ui/format";
 import { resumeErrorMessage } from "@/lib/ui/resume";
 import { testCallErrorMessage } from "@/lib/ui/test-call";
+import { runTestCall, type TestFlowState } from "@/lib/ui/test-flow";
 import { keepKeyAfter, newDialKey, PHONE_CHANGED } from "@/lib/ui/batch";
 import { reusedFinishedCall, REUSED_MESSAGE } from "@/lib/ui/candidates";
 import { useData } from "@/components/data-provider";
@@ -46,8 +47,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh, onPlacing 
   const form = useTesterForm(settings);
   const [resumeError, setResumeError] = useState<string | null>(null);
   // A test profile is created once per destination and reused if the first attempt fails part way.
-  const profile = useRef<{ key: string; id: string } | null>(null);
-  const uploaded = useRef<File | null>(null);
+  const flow = useRef<TestFlowState>({ profile: null, uploaded: null });
   const [mode, setMode] = useState<"test" | "live">("test");
   // The confirmation is bound to the number shown when it was given. If the number changes, it no longer counts.
   const [confirmedPhone, setConfirmedPhone] = useState<string | null>(null);
@@ -72,42 +72,26 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh, onPlacing 
     setResumeError(null);
     let reportId = candidate.id;
     try {
-      if (!live) {
-        // Test calls ring the number the tester typed, through a hidden test profile. The applicant is never involved.
-        // A profile is only reused for the same destination within this dialog. A different number always gets a new profile,
-        // so a resume is never attached to a profile whose destination no longer matches.
-        const key = form.phone ?? "default";
-        if (profile.current?.key === key) reportId = profile.current.id;
-        else {
-          const created = await api.createTestProfile({ ...(form.phone ? { phone: form.phone } : {}), ...(form.name.trim() ? { name: form.name.trim() } : {}) });
-          profile.current = { key, id: created.candidateId };
-          uploaded.current = null;
-          reportId = created.candidateId;
-        }
-        if (cancelled.current) return;
-        if (!form.resume && uploaded.current) {
-          // The tester removed the file after an earlier attempt uploaded it. Take it off the profile before dialing.
-          try { await api.deleteResume(reportId); uploaded.current = null; }
-          catch (e) {
-            setResumeError(e instanceof ApiError ? resumeErrorMessage(e.code, e.message) : "Could not remove the earlier resume.");
-            setPhase({ kind: "form" });
-            return;
-          }
-        }
-        if (form.resume && uploaded.current !== form.resume) {
-          setPhase({ kind: "placing", step: "resume" });
-          try { await api.uploadResume(reportId, form.resume); uploaded.current = form.resume; }
-          catch (e) {
-            setResumeError(e instanceof ApiError ? resumeErrorMessage(e.code, e.message) : "Could not upload the resume.");
-            setPhase({ kind: "form" });
-            return;
-          }
-          setPhase({ kind: "placing", step: "call" });
-        }
-        if (cancelled.current) return;
-      }
+      let res;
       dialKey.current ??= newDialKey();
-      const res = await api.placeCall(reportId, live ? { mode, confirm: true } : { mode, ...form.payload() }, dialKey.current);
+      if (live) {
+        res = await api.placeCall(reportId, { mode, confirm: true }, dialKey.current);
+      } else {
+        // Test calls ring the number the tester typed, through a hidden test profile. The applicant is never involved.
+        const out = await runTestCall(
+          { createProfile: api.createTestProfile, uploadResume: api.uploadResume, deleteResume: api.deleteResume, placeCall: api.placeCall },
+          flow.current, { fields: form.payload(), resume: form.resume, dialKey: dialKey.current },
+          { cancelled: () => cancelled.current, step: (step) => setPhase({ kind: "placing", step }) });
+        if (out.kind === "cancelled") return;
+        if (out.kind === "resume_failed") {
+          const e = out.error;
+          setResumeError(e instanceof ApiError ? resumeErrorMessage(e.code, e.message) : "Could not update the resume.");
+          setPhase({ kind: "form" });
+          return;
+        }
+        res = out.res;
+        reportId = out.reportId;
+      }
       dialKey.current = null;
       if (reusedFinishedCall(res.status)) {
         // The server returned an earlier finished call. Nothing new was dialed.
@@ -122,7 +106,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh, onPlacing 
       setPhase({ kind: "placed", reportId, callId: res.callId, status: res.status, waited: false });
     } catch (e) {
       if (!keepKeyAfter(e)) dialKey.current = null;
-      if (e instanceof ApiError && e.code === "test_destination_changed") profile.current = null;
+      if (e instanceof ApiError && e.code === "test_destination_changed") flow.current.profile = null;
       const changed = e instanceof ApiError && e.code === "phone_changed";
       const message = changed ? PHONE_CHANGED : e instanceof ApiError ? (live ? e.message : testCallErrorMessage(e)) : "Could not place the call.";
       if (changed) {
@@ -184,7 +168,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh, onPlacing 
             <div>
               <div className="t-body-m">{demo ? "Simulated call, no phone rings" : "Test call to a number you choose"}</div>
               <div className="t-small mt-0.5 text-ink-2">
-                {candidate.self_test ? "A new test profile is created for this number."
+                {!form.supported ? "This server does not support custom test numbers, so test calls are off."
                   : "The applicant is never contacted and their details are not sent. The call is recorded and shown as a test."}
               </div>
             </div>

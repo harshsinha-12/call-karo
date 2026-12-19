@@ -1,0 +1,56 @@
+import type { CallResponse } from "@/lib/contract";
+import type { TestFields } from "@/lib/ui/test-call";
+
+export type TestFlowDeps = {
+  createProfile: (body: { phone?: string; name?: string }) => Promise<{ candidateId: string }>;
+  uploadResume: (id: string, file: File) => Promise<unknown>;
+  deleteResume: (id: string) => Promise<unknown>;
+  placeCall: (id: string, body: { mode: "test" } & TestFields, key: string) => Promise<CallResponse>;
+};
+/** Survives retries inside one open dialog. */
+export type TestFlowState = { profile: { key: string; id: string } | null; uploaded: File | null };
+export type TestFlowResult =
+  | { kind: "placed"; reportId: string; res: CallResponse }
+  | { kind: "cancelled" }
+  | { kind: "resume_failed"; error: unknown };
+
+/**
+ * Test call sequence: resolve the profile for THIS destination, sync its resume, then dial.
+ * The profile is resolved before any upload, so a PDF never lands on another number's profile.
+ * `cancelled` is checked after every await, so closing the dialog mid-way never dials.
+ * Profile and dial errors throw; resume errors come back as a result so the form can show them inline.
+ */
+export async function runTestCall(
+  deps: TestFlowDeps, state: TestFlowState,
+  input: { fields: TestFields; resume: File | null; dialKey: string },
+  hooks: { cancelled: () => boolean; step?: (s: "profile" | "resume" | "call") => void },
+): Promise<TestFlowResult> {
+  const { fields } = input;
+  const key = fields.phone ?? "default";
+  hooks.step?.("profile");
+  let id: string;
+  if (state.profile?.key === key) id = state.profile.id;
+  else {
+    const created = await deps.createProfile({ ...(fields.phone ? { phone: fields.phone } : {}), ...(fields.name ? { name: fields.name } : {}) });
+    state.profile = { key, id: created.candidateId };
+    state.uploaded = null;
+    id = created.candidateId;
+  }
+  if (hooks.cancelled()) return { kind: "cancelled" };
+
+  if (!input.resume && state.uploaded) {
+    // Removed after an earlier attempt uploaded it: take it off the profile before dialing.
+    try { await deps.deleteResume(id); state.uploaded = null; }
+    catch (error) { return { kind: "resume_failed", error }; }
+    if (hooks.cancelled()) return { kind: "cancelled" };
+  }
+  if (input.resume && state.uploaded !== input.resume) {
+    hooks.step?.("resume");
+    try { await deps.uploadResume(id, input.resume); state.uploaded = input.resume; }
+    catch (error) { return { kind: "resume_failed", error }; }
+    if (hooks.cancelled()) return { kind: "cancelled" };
+  }
+  hooks.step?.("call");
+  const res = await deps.placeCall(id, { mode: "test", ...fields }, input.dialKey);
+  return { kind: "placed", reportId: id, res };
+}
