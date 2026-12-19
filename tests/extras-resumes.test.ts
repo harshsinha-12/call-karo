@@ -5,6 +5,7 @@ import { DELETE, POST } from "@/app/api/candidates/[id]/resume/route";
 import { resumeMaxBytes, type ResumeSummary } from "@/lib/contract";
 import { MemoryRepository, repository } from "@/lib/repository";
 import { resumeMetadata } from "@/lib/resume-metadata";
+import { SupabaseRepository } from "@/lib/supabase-repository";
 
 vi.mock("@/lib/repository", { spy: true });
 const provider = vi.fn<typeof fetch>();
@@ -154,6 +155,30 @@ it("uses the judge model fallback and refuses an out-of-range summary", async ()
   expect(response.status).toBe(502);
   expect(JSON.parse(String(provider.mock.calls[0][1]?.body)).model).toBe("judge-model");
   expect((await (await detail(new Request("http://localhost"), context)).json()).resume).toBeNull();
+});
+
+it("returns the summary after an empty-body Supabase upsert and accepts an empty delete", async () => {
+  const { id } = await context.params;
+  const candidate = await repository().getCandidate(id);
+  vi.mocked(repository).mockReturnValue(new SupabaseRepository("https://example.invalid", "fixture-key"));
+  provider
+    .mockResolvedValueOnce(Response.json([candidate]))
+    .mockResolvedValueOnce(Response.json({
+      status: "completed",
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }],
+    }))
+    .mockResolvedValueOnce(new Response(null, { status: 201 }))
+    .mockResolvedValueOnce(Response.json([candidate]))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+  const response = await upload(pdf("Built Queue Monitor with Postgres"));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ filename: "fixture.pdf", summary: { probe_topics: ["Queue Monitor"] } });
+  expect(new Headers(provider.mock.calls[2][1]?.headers).get("Prefer")).toContain("return=minimal");
+  const deleted = await DELETE(new Request("http://localhost"), context);
+  expect(deleted.status).toBe(200);
+  expect(await deleted.json()).toEqual({ resume: null });
+  expect(provider).toHaveBeenCalledTimes(5);
 });
 
 it("bounds call variables and always provides nonempty defaults", () => {

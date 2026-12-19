@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST as call } from "@/app/api/candidates/[id]/call/route";
 import { POST as create } from "@/app/api/test-profiles/route";
 import { GET as listCandidates } from "@/app/api/candidates/route";
+import { GET as candidateDetail } from "@/app/api/candidates/[id]/route";
 import { GET as listCalls } from "@/app/api/calls/route";
+import { candidateDetailSchema } from "@/lib/contract";
 import { MemoryRepository, repository } from "@/lib/repository";
 
 vi.mock("@/lib/repository", { spy: true });
@@ -63,6 +65,21 @@ it("keeps test profiles out of applicants and live call history, and uses the te
     if (mode === "test") expect(rows).toMatchObject([{ candidateId: id, mode: "test" }]);
     else expect(rows).toEqual([]);
   }
+});
+
+it.each([undefined, otherPhone])("masks a test profile destination %s in candidate responses", async (explicitPhone) => {
+  const created = await create(request("/api/test-profiles", { phone: explicitPhone }));
+  const { candidateId } = await created.json();
+  const context = { params: Promise.resolve({ id: candidateId }) };
+  const destination = explicitPhone ?? phone;
+  const detail = await (await candidateDetail(new Request("http://localhost"), context)).json();
+  expect(candidateDetailSchema.parse(detail)).toMatchObject({ self_test: true, phone: `•••• ${destination.slice(-4)}` });
+  expect(JSON.stringify(detail)).not.toContain(destination);
+  const list = await listCandidates(new Request("http://localhost/api/candidates?includeTest=true"));
+  expect(await list.json()).toEqual([]);
+
+  expect((await dial(candidateId, { mode: "test", consent: true, phone: explicitPhone })).status).toBe(200);
+  expect(JSON.parse(String(provider.mock.calls[0][1]?.body)).to_number).toBe(destination);
 });
 
 it("rejects missing or false consent, unsupported, malformed and premium test numbers", async () => {

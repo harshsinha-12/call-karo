@@ -11,7 +11,7 @@ All endpoints below require dashboard authentication. Responses use the same JSO
 
 ## Test calls
 
-1. `POST /api/test-profiles` accepts `{phone?: string, name?: string}` and returns 201 `{candidateId}`. Omit phone to select the configured default. The profile stays out of applicant lists, filters, rankings, and live calls. The test call history links to the profile.
+1. `POST /api/test-profiles` accepts `{phone?: string, name?: string}` and returns 201 `{candidateId}`. Omit phone to select the configured default. The profile stays out of applicant lists, filters, rankings, and live calls. The test call history links to the profile. In candidate detail, a profile with `self_test: true` returns a masked `phone`, such as `•••• 1234`. Keep using the phone from the form for explicit destinations, or omit it again to use the default.
 2. Optionally upload a PDF to `POST /api/candidates/{candidateId}/resume` using the same upload endpoint as applicants.
 3. `POST /api/candidates/{candidateId}/call` accepts `{mode: "test", phone?: string, name?: string, consent: true}`. Use the same destination as in step 1. For an explicit destination pass the same E.164 phone in both requests. When using the default, omit it in both. Name on the call overrides the test profile name. The call response and `Idempotency-Key` retry semantics stay the same. The call detail also exposes nullable `test_consent` and `test_consent_at` fields for auditing.
 

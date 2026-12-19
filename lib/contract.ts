@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const e164Schema = z.string().trim().regex(/^\+[1-9]\d{1,14}$/, "Use an E.164 phone number");
+const maskedTestPhoneSchema = z.string().regex(/^•••• \d{4}$/);
 export const outcomeSchema = z.enum([
   "completed", "partial", "callback_requested", "wrong_number",
   "not_interested", "no_response", "dropped",
@@ -214,10 +215,13 @@ export const resumeMaxBytes = 4 * 1024 * 1024;
 export type UploadResumeResponse = Resume;
 export type DeleteResumeResponse = { resume: null };
 export const candidateDetailSchema = candidateSchema.extend({
+  phone: z.union([e164Schema, maskedTestPhoneSchema]),
   calls: z.array(callSchema),
   enrichment: enrichmentSchema.nullable(),
   // Older deployments omit this field.
   resume: resumeSchema.nullable().optional(),
+}).refine(({ self_test, phone }) => self_test ? maskedTestPhoneSchema.safeParse(phone).success : e164Schema.safeParse(phone).success, {
+  path: ["phone"], message: "Test profiles use a masked phone number.",
 });
 export type CandidateDetail = z.infer<typeof candidateDetailSchema>;
 export const candidateQuerySchema = z.object({

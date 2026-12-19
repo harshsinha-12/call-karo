@@ -3,6 +3,7 @@ import { GET, PATCH } from "@/app/api/settings/route";
 import { POST as enrich } from "@/app/api/candidates/[id]/enrich/route";
 import { MemoryRepository, repository } from "@/lib/repository";
 import { demoCandidates } from "@/lib/seed";
+import { SupabaseRepository } from "@/lib/supabase-repository";
 
 vi.mock("@/lib/repository", { spy: true });
 const patch = (enrichment: boolean) => PATCH(new Request("http://localhost/api/settings", {
@@ -20,7 +21,10 @@ beforeEach(() => {
   vi.stubEnv("RESUME_MAX_BYTES", undefined);
   vi.mocked(repository).mockReturnValue(new MemoryRepository());
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 it("uses the environment default only until the dashboard saves an override", async () => {
   expect(await (await GET()).json()).toMatchObject({
@@ -35,6 +39,21 @@ it("uses the environment default only until the dashboard saves an override", as
   vi.stubEnv("ENRICHMENT_ENABLED", "false");
   expect(await (await patch(true)).json()).toMatchObject({ flags: { enrichment: true } });
   expect(await (await GET()).json()).toMatchObject({ flags: { enrichment: true } });
+});
+
+it("returns the saved enrichment setting after PostgREST accepts an empty-body upsert", async () => {
+  const supabase = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 201 }))
+    .mockResolvedValueOnce(Response.json([{ value: false }]));
+  vi.stubGlobal("fetch", supabase);
+  vi.mocked(repository).mockReturnValue(new SupabaseRepository("https://example.invalid", "fixture-key"));
+
+  const response = await patch(false);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ flags: { enrichment: false } });
+  expect(supabase.mock.calls[0][1]?.method).toBe("POST");
+  expect(new Headers(supabase.mock.calls[0][1]?.headers).get("Prefer")).toContain("return=minimal");
+  expect(supabase).toHaveBeenCalledTimes(2);
 });
 
 it.each([

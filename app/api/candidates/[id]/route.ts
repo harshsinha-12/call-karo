@@ -3,6 +3,7 @@ import { effectiveFlags } from "@/lib/settings";
 import { handle, HttpError, json, readJson, requireId } from "@/lib/http";
 import { currentSuggestions } from "@/lib/monid";
 import { repository, showCandidateCalls, type Repository } from "@/lib/repository";
+import { maskTestPhone } from "@/lib/test-calls";
 
 async function candidateDetail(repo: Repository, id: string): Promise<CandidateDetail> {
   const candidate = await repo.getCandidate(id);
@@ -14,6 +15,7 @@ async function candidateDetail(repo: Repository, id: string): Promise<CandidateD
   ]);
   return {
     ...showCandidateCalls(candidate, true), priority: showEnrichment ? candidate.priority : null,
+    phone: candidate.self_test ? maskTestPhone(candidate.phone) : candidate.phone,
     calls, resume, enrichment: enrichment ? currentSuggestions(enrichment, candidate) : null,
   };
 }
