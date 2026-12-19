@@ -12,8 +12,8 @@ describe("runBatch", () => {
     expect(place.mock.calls.map((c) => c[0])).toEqual(["a", "b", "c"]);
     expect(place.mock.calls[0][1]).toEqual({ mode: "live", confirm: true });
     const test = vi.fn().mockResolvedValue({});
-    await runBatch(ids, test, "test", () => false);
-    expect(test.mock.calls[0][1]).toEqual({ mode: "test" });
+    await runBatch(ids, test, "test", () => false, undefined, undefined, { consent: true, phone: "+919876543210" });
+    expect(test.mock.calls[0][1]).toEqual({ mode: "test", consent: true, phone: "+919876543210" });
   });
 
   it("checks the cancel flag before every dial", async () => {
@@ -34,9 +34,29 @@ describe("runBatch", () => {
 
   it("records a failure and keeps going", async () => {
     const place = vi.fn().mockRejectedValueOnce(new Error("rate limited")).mockResolvedValue({});
-    const out = await runBatch(ids, place, "test", () => false);
+    const out = await runBatch(ids, place, "test", () => false, undefined, undefined, { consent: true });
     expect(out.a).toEqual({ state: "failed", message: "rate limited" });
     expect(out.b).toEqual({ state: "queued" });
+  });
+});
+
+describe("Test mode consent", () => {
+  it("never dials a Test call without consent, and fails every item visibly", async () => {
+    const place = vi.fn().mockResolvedValue({});
+    const out = await runBatch(ids, place, "test", () => false);
+    expect(place).not.toHaveBeenCalled();
+    expect(Object.values(out)).toHaveLength(3);
+    for (const r of Object.values(out)) expect(r).toMatchObject({ state: "failed", code: "test_consent_required" });
+  });
+  it("sends consent: true on every Test dial", async () => {
+    const place = vi.fn().mockResolvedValue({});
+    await runBatch(ids, place, "test", () => false, undefined, undefined, { consent: true });
+    for (const c of place.mock.calls) expect(c[1]).toMatchObject({ mode: "test", consent: true });
+  });
+  it("leaves the live body unchanged", async () => {
+    const place = vi.fn().mockResolvedValue({});
+    await runBatch(ids, place, "live", () => false);
+    expect(place.mock.calls[0][1]).toEqual({ mode: "live", confirm: true });
   });
 });
 
@@ -67,7 +87,7 @@ describe("phone_changed and idempotency", () => {
 
   it("sends a distinct valid Idempotency-Key per dial", async () => {
     const place = vi.fn().mockResolvedValue({});
-    await runBatch(ids, place, "test", () => false);
+    await runBatch(ids, place, "test", () => false, undefined, undefined, { consent: true });
     const keys = place.mock.calls.map((c) => c[2] as string);
     expect(new Set(keys).size).toBe(3);
     for (const k of keys) expect(k).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);

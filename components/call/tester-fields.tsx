@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { SettingsResponse } from "@/lib/contract";
-import { limitsCopy, looksE164, TEST_CONSENT, testFormState } from "@/lib/ui/test-call";
+import { limitsCopy, looksE164, TEST_CONSENT, testCallFields, testFormState } from "@/lib/ui/test-call";
 import { Checkbox } from "@/components/ui/toggle";
 import { PrivacyLine, ResumeDropzone, StagedResume } from "@/components/resume/resume-parts";
 
@@ -12,16 +12,20 @@ export function useTesterForm(settings: SettingsResponse | null, opts: { resume?
   const masked = settings?.testPhoneMasked ?? null;
   const [typed, setTyped] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [consent, setConsent] = useState(false);
+  const [consentFor, setConsentFor] = useState<string | null>(null);
   const [resume, setResume] = useState<File | null>(null);
-  const st = testFormState({ typed, masked, demo: settings?.flags.demo ?? false, codes: settings?.testCallCountryCodes, consent, settingsLoaded: !!settings });
+  const st = testFormState({ typed, masked, demo: settings?.flags.demo ?? false, codes: settings?.testCallCountryCodes, consentFor, settingsLoaded: !!settings, supported: settings?.testCallCountryCodes !== undefined });
   const { phoneText, usingDefault, phoneOk, countryProblem, phone } = st;
+  const supported = !settings || settings.testCallCountryCodes !== undefined;
   return {
     phoneText, setPhone: setTyped, useDefault: () => setTyped(null), usingDefault, masked,
-    name, setName, consent, setConsent, resume, setResume: opts.resume === false ? () => {} : setResume,
+    name, setName, consent: st.consent, setConsent: (v: boolean) => setConsentFor(v ? st.dest : null), supported, resume, setResume: opts.resume === false ? () => {} : setResume,
     phone, phoneOk, countryProblem, ready: st.ready,
     /** Request fields for the API. Name and phone are left out when empty. */
-    payload: () => ({ ...(phone ? { phone } : {}), ...(name.trim() ? { name: name.trim() } : {}), consent: true as const }),
+    payload: () => {
+      if (!st.consent) throw new Error("Test calls need consent for the shown number.");
+      return testCallFields({ phone, name });
+    },
   };
 }
 
@@ -70,6 +74,7 @@ export function TesterFields({ form, settings, disabled, showName = true, showRe
           <PrivacyLine />
         </div>
       )}
+      {!form.supported && <p role="alert" className="t-small rounded-lg bg-warn-soft px-3.5 py-2.5 text-warn">This server does not support custom test numbers yet. Test calls are disabled.</p>}
       <Checkbox id={`${idPrefix}-consent`} checked={form.consent} onChange={form.setConsent}>{TEST_CONSENT}</Checkbox>
     </div>
   );

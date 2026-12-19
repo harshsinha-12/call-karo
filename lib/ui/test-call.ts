@@ -48,9 +48,22 @@ export function testCallErrorMessage(e: { status?: number; code?: string; messag
   return e.message || "Could not place the call.";
 }
 
+export type TestFields = { phone?: string; name?: string; consent: true };
+
+/** Request fields for a Test call. Consent is always literal true here: callers must not build a Test body any other way. */
+export function testCallFields(i: { phone?: string; name?: string }): TestFields {
+  const name = i.name?.trim();
+  return { ...(i.phone ? { phone: i.phone } : {}), ...(name ? { name } : {}), consent: true };
+}
+
+/** Consent is tied to one destination. "default" stands for the server's configured number. */
+export const destinationKey = (usingDefault: boolean, phoneText: string) => (usingDefault ? "default" : normalizePhone(phoneText));
+
 /** Everything the test form needs to decide whether the call button unlocks. Pure so it can be tested. */
 export function testFormState(i: {
-  typed: string | null; masked: string | null; demo: boolean; codes?: readonly string[]; consent: boolean; settingsLoaded: boolean;
+  typed: string | null; masked: string | null; demo: boolean; codes?: readonly string[];
+  /** The destination the consent box was ticked for, or null when unticked. */
+  consentFor: string | null; settingsLoaded: boolean; supported?: boolean;
 }) {
   const phoneText = i.typed ?? i.masked ?? "";
   // Leaving the masked default untouched means "omit phone" so the server uses its configured number.
@@ -58,9 +71,12 @@ export function testFormState(i: {
   const valid = looksE164(phoneText);
   const countryProblem = !usingDefault && valid && !countryAllowed(phoneText, i.codes);
   const phoneOk = usingDefault ? !!i.masked || i.demo : valid && !countryProblem;
+  const dest = destinationKey(usingDefault, phoneText);
+  // Changing the number, or switching to or from the default, silently drops consent given for the old one.
+  const consent = i.consentFor !== null && i.consentFor === dest;
   return {
-    phoneText, usingDefault, countryProblem, phoneOk,
+    phoneText, usingDefault, countryProblem, phoneOk, dest, consent,
     phone: usingDefault ? undefined : normalizePhone(phoneText),
-    ready: i.settingsLoaded && phoneOk && i.consent,
+    ready: i.settingsLoaded && (i.supported ?? true) && phoneOk && consent,
   };
 }

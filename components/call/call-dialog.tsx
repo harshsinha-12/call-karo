@@ -22,10 +22,12 @@ type Person = Candidate | CandidateDetail;
 type Props = { open: boolean; candidate: Person | null; onClose: () => void; onPlaced?: () => void; onRefresh?: () => void };
 
 export function CallDialog({ open, candidate, onClose, onPlaced, onRefresh }: Props) {
+  // While a call is being set up (profile, resume, dial) the dialog cannot be dismissed, so nothing is dialed after the user thinks they cancelled.
+  const [placing, setPlacing] = useState(false);
   return (
-    <Dialog open={open && !!candidate} onClose={onClose} title={`Call ${candidate?.name ?? "applicant"}`}
+    <Dialog open={open && !!candidate} onClose={onClose} dismissible={!placing} title={`Call ${candidate?.name ?? "applicant"}`}
       description="HireRight SDE Screener runs the first-round interview and reports back here.">
-      {candidate && <CallBody candidate={candidate} onClose={onClose} onPlaced={onPlaced} onRefresh={onRefresh} />}
+      {candidate && <CallBody candidate={candidate} onClose={onClose} onPlaced={onPlaced} onRefresh={onRefresh} onPlacing={setPlacing} />}
     </Dialog>
   );
 }
@@ -34,7 +36,7 @@ type Phase = { kind: "form" } | { kind: "placing"; step?: "profile" | "resume" |
 const POLL_MS = 3000;
 const POLL_LIMIT_MS = 90_000;
 
-function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candidate: Person; onClose: () => void; onPlaced?: () => void; onRefresh?: () => void }) {
+function CallBody({ candidate: initial, onClose, onPlaced, onRefresh, onPlacing }: { candidate: Person; onClose: () => void; onPlaced?: () => void; onRefresh?: () => void; onPlacing: (v: boolean) => void }) {
   const { settings, settingsFailed, retrySettings, candidates, refresh } = useData();
   // Prefer the freshest copy so details shown here match what the server will use.
   const candidate: Person = candidates?.find((c) => c.id === initial.id) ?? initial;
@@ -56,6 +58,11 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
   const placed = useRef(onPlaced);
   useEffect(() => { placed.current = onPlaced; });
 
+  const busy = phase.kind === "placing";
+  useEffect(() => { onPlacing(busy); return () => onPlacing(false); }, [busy, onPlacing]);
+  const cancelled = useRef(false);
+  useEffect(() => { cancelled.current = false; return () => { cancelled.current = true; }; }, []);
+
   const live = mode === "live";
   const demo = settings?.flags.demo ?? false;
 
@@ -67,14 +74,25 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
     try {
       if (!live) {
         // Test calls ring the number the tester typed, through a hidden test profile. The applicant is never involved.
+        // A profile is only reused for the same destination within this dialog. A different number always gets a new profile,
+        // so a resume is never attached to a profile whose destination no longer matches.
         const key = form.phone ?? "default";
-        if (candidate.self_test) reportId = candidate.id;
-        else if (profile.current?.key === key) reportId = profile.current.id;
+        if (profile.current?.key === key) reportId = profile.current.id;
         else {
           const created = await api.createTestProfile({ ...(form.phone ? { phone: form.phone } : {}), ...(form.name.trim() ? { name: form.name.trim() } : {}) });
           profile.current = { key, id: created.candidateId };
           uploaded.current = null;
           reportId = created.candidateId;
+        }
+        if (cancelled.current) return;
+        if (!form.resume && uploaded.current) {
+          // The tester removed the file after an earlier attempt uploaded it. Take it off the profile before dialing.
+          try { await api.deleteResume(reportId); uploaded.current = null; }
+          catch (e) {
+            setResumeError(e instanceof ApiError ? resumeErrorMessage(e.code, e.message) : "Could not remove the earlier resume.");
+            setPhase({ kind: "form" });
+            return;
+          }
         }
         if (form.resume && uploaded.current !== form.resume) {
           setPhase({ kind: "placing", step: "resume" });
@@ -86,6 +104,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
           }
           setPhase({ kind: "placing", step: "call" });
         }
+        if (cancelled.current) return;
       }
       dialKey.current ??= newDialKey();
       const res = await api.placeCall(reportId, live ? { mode, confirm: true } : { mode, ...form.payload() }, dialKey.current);
@@ -146,7 +165,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
 
   return (
     <div>
-      <SegmentedControl label="Call mode" value={mode} onChange={(m) => { setMode(m); setConfirm(false); setError(null); }}
+      <SegmentedControl label="Call mode" value={mode} onChange={(m) => { if (busy) return; setMode(m); setConfirm(false); setError(null); }}
         options={[{ value: "test", label: "Test call" }, { value: "live", label: "Live call", disabled: !liveAllowed }]} />
       {!liveAllowed && <p className="t-small mt-2 text-ink-3">Live calls are off for this deployment.</p>}
 
@@ -165,7 +184,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
             <div>
               <div className="t-body-m">{demo ? "Simulated call, no phone rings" : "Test call to a number you choose"}</div>
               <div className="t-small mt-0.5 text-ink-2">
-                {candidate.self_test ? "This profile is for test calls only."
+                {candidate.self_test ? "A new test profile is created for this number."
                   : "The applicant is never contacted and their details are not sent. The call is recorded and shown as a test."}
               </div>
             </div>
@@ -202,7 +221,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh }: { candid
       {error && <p role="alert" className="t-small mt-3 text-bad">{error}</p>}
 
       <div className="mt-5 flex items-center justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        {!busy && <Button variant="ghost" onClick={onClose}>Cancel</Button>}
         <Button variant="primary" onClick={place} loading={phase.kind === "placing"} disabled={live ? !confirm || !liveAllowed : !form.ready}>
           {live ? "Place live call" : "Place test call"}
         </Button>

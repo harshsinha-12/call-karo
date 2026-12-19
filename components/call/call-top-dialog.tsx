@@ -57,16 +57,15 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
 
   async function run() {
     const fixed = live ? (frozen ?? []) : eligible;
-    if (!fixed.length || (live && listChanged)) return;
+    if (!fixed.length || (live && listChanged) || (!live && !form.ready)) return;
     setBatch(fixed);
     setBusy(true);
     onRunning(true);
     // Test calls ring the number entered above and carry the tester's consent. Errors get the same specific copy as the single-call dialog.
     const place: typeof api.placeCall = async (id, body, key) => {
-      if (live) return api.placeCall(id, body, key);
-      try { return await api.placeCall(id, { ...body, ...form.payload() }, key); }
+      try { return await api.placeCall(id, body, key); }
       catch (e) {
-        if (e instanceof ApiError) throw Object.assign(new Error(testCallErrorMessage(e)), { code: e.code, status: e.status });
+        if (!live && e instanceof ApiError) throw Object.assign(new Error(testCallErrorMessage(e)), { code: e.code, status: e.status });
         throw e;
       }
     };
@@ -77,7 +76,8 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
         const seen = fixed.find((c) => c.id === id);
         const now = latest.current?.find((c) => c.id === id);
         return seen && now && seen.phone !== now.phone ? PHONE_CHANGED : null;
-      });
+      },
+      live || !form.consent ? undefined : form.payload());
     setBusy(false);
     onRunning(false);
     setConfirm(false);

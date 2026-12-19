@@ -2,7 +2,8 @@
 import { useId, useRef, useState } from "react";
 import { FileText, Upload } from "lucide-react";
 import type { Resume } from "@/lib/contract";
-import { RESUME_PRIVACY, formatBytes, validateResumeFile } from "@/lib/ui/resume";
+import { RESUME_PRIVACY, formatBytes, formatLimit, validateResumeFile } from "@/lib/ui/resume";
+import { useData } from "@/components/data-provider";
 import { when } from "@/lib/ui/format";
 import { Button, Spinner } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -12,6 +13,7 @@ export function ResumeDropzone({ onFile, busy, error, compact, label = "Resume (
   onFile: (file: File) => void; busy?: boolean; error?: string | null; compact?: boolean; label?: string;
 }) {
   const id = useId();
+  const max = useData().settings?.resumeMaxBytes;
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [local, setLocal] = useState<string | null>(null);
@@ -19,7 +21,8 @@ export function ResumeDropzone({ onFile, busy, error, compact, label = "Resume (
 
   function take(file: File | undefined) {
     if (!file || busy) return;
-    const problem = validateResumeFile(file);
+    if (max === undefined) return;
+    const problem = validateResumeFile(file, max);
     setLocal(problem);
     if (!problem) onFile(file);
   }
@@ -35,12 +38,12 @@ export function ResumeDropzone({ onFile, busy, error, compact, label = "Resume (
           "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink",
           compact ? "min-h-[56px] py-2.5" : "min-h-[84px] py-4",
           over ? "border-ink bg-sunken" : "border-line-strong bg-surface hover:bg-sunken",
-          busy && "pointer-events-none opacity-60")}>
+          (busy || max === undefined) && "pointer-events-none opacity-60")}>
         {busy ? <Spinner className="size-4" /> : <Upload className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}
         <span className="t-small">
-          {busy ? "Reading and summarising. This can take a few seconds." : <><span className="t-small-m text-ink">Choose a PDF</span> or drop it here. Up to 5 MB.</>}
+          {busy ? "Reading and summarising. This can take a few seconds." : max === undefined ? "Resume upload is not available on this server." : <><span className="t-small-m text-ink">Choose a PDF</span> or drop it here. Up to {formatLimit(max)}.</>}
         </span>
-        <input ref={input} id={id} type="file" accept="application/pdf,.pdf" className="sr-only" disabled={busy}
+        <input ref={input} id={id} type="file" accept="application/pdf,.pdf" className="sr-only" disabled={busy || max === undefined}
           aria-describedby={shown ? `${id}-err` : undefined}
           onChange={(e) => { take(e.target.files?.[0]); e.target.value = ""; }} />
       </label>
@@ -82,6 +85,7 @@ export function ResumeCard({ resume, onReplace, onRemove, busy, error }: {
   resume: Resume; onReplace: (file: File) => void; onRemove: () => void; busy?: "replace" | "remove" | null; error?: string | null;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const max = useData().settings?.resumeMaxBytes;
   const picker = useRef<HTMLInputElement>(null);
   const [local, setLocal] = useState<string | null>(null);
   const s = resume.summary;
@@ -115,7 +119,7 @@ export function ResumeCard({ resume, onReplace, onRemove, busy, error }: {
               const f = e.target.files?.[0];
               e.target.value = "";
               if (!f) return;
-              const problem = validateResumeFile(f);
+              const problem = max === undefined ? "Resume upload is not available on this server." : validateResumeFile(f, max);
               setLocal(problem);
               if (!problem) onReplace(f);
             }} />

@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { RESUME_MAX_BYTES, resumeErrorMessage, validateResumeFile } from "@/lib/ui/resume";
+import { formatLimit, resumeErrorMessage, validateResumeFile } from "@/lib/ui/resume";
 import { countryAllowed, limitsCopy, looksE164, normalizePhone, testCallErrorMessage } from "@/lib/ui/test-call";
 import { PHONE_CHANGED } from "@/lib/ui/batch";
 
 describe("validateResumeFile", () => {
   const pdf = { name: "cv.pdf", size: 1000, type: "application/pdf" };
   it("accepts a normal PDF and a PDF with no mime type", () => {
-    expect(validateResumeFile(pdf)).toBeNull();
-    expect(validateResumeFile({ ...pdf, type: "" })).toBeNull();
+    expect(validateResumeFile(pdf, 1e6)).toBeNull();
+    expect(validateResumeFile({ ...pdf, type: "" }, 1e6)).toBeNull();
   });
-  it("rejects non-PDF, empty and oversized files", () => {
-    expect(validateResumeFile({ ...pdf, name: "cv.docx", type: "application/msword" })).toMatch(/PDF/);
-    expect(validateResumeFile({ ...pdf, size: 0 })).toMatch(/empty/);
-    expect(validateResumeFile({ ...pdf, size: RESUME_MAX_BYTES + 1 })).toMatch(/5 MB/);
-    expect(validateResumeFile({ ...pdf, size: RESUME_MAX_BYTES })).toBeNull();
+  it("rejects non-PDF, empty and oversized files using the limit from settings", () => {
+    const max = 4 * 1024 * 1024;
+    expect(validateResumeFile({ ...pdf, name: "cv.docx", type: "application/msword" }, max)).toMatch(/PDF/);
+    expect(validateResumeFile({ ...pdf, size: 0 }, max)).toMatch(/empty/);
+    expect(validateResumeFile({ ...pdf, size: max + 1 }, max)).toMatch(/4 MB/);
+    expect(validateResumeFile({ ...pdf, size: max }, max)).toBeNull();
+    expect(validateResumeFile({ ...pdf, size: max + 1 }, 5 * 1024 * 1024)).toBeNull();
+  });
+  it("formats the limit", () => {
+    expect(formatLimit(4 * 1024 * 1024)).toBe("4 MB");
+    expect(formatLimit(1.5 * 1024 * 1024)).toBe("1.5 MB");
   });
 });
 
@@ -22,7 +28,6 @@ describe("resumeErrorMessage", () => {
     expect(resumeErrorMessage("no_extractable_text")).toMatch(/scan/);
     expect(resumeErrorMessage("resume_unconfigured")).toMatch(/not set up/);
     expect(resumeErrorMessage("invalid_pdf")).toMatch(/PDF/);
-    expect(resumeErrorMessage("resume_too_large")).toMatch(/5 MB/);
     expect(resumeErrorMessage("resume_failed")).toMatch(/Try again/);
     expect(resumeErrorMessage("weird", "Server says no")).toBe("Server says no");
     expect(resumeErrorMessage("weird")).toMatch(/Try again/);
@@ -68,36 +73,52 @@ describe("testCallErrorMessage", () => {
   });
 });
 
-import { testFormState } from "@/lib/ui/test-call";
+import { testCallFields, testFormState } from "@/lib/ui/test-call";
 import { saveEnrichment } from "@/lib/ui/settings";
 import type { SettingsResponse } from "@/lib/contract";
 import { vi } from "vitest";
 
-describe("testFormState (consent and number gating)", () => {
-  const base = { typed: null, masked: "•••• 1234", demo: false, codes: ["+91"], consent: false, settingsLoaded: true };
+describe("testFormState (consent bound to the shown destination)", () => {
+  const base = { typed: null, masked: "•••• 1234", demo: false, codes: ["+91"], consentFor: null as string | null, settingsLoaded: true };
+  const ok = { ...base, consentFor: "default" };
   it("keeps the call locked until consent is ticked, even with a valid number", () => {
     expect(testFormState(base).ready).toBe(false);
-    expect(testFormState({ ...base, consent: true }).ready).toBe(true);
+    expect(testFormState(ok).ready).toBe(true);
+  });
+  it("drops consent when the destination changes, to or from the default", () => {
+    expect(testFormState({ ...ok, typed: "+91 98765 43210" }).consent).toBe(false);
+    const typedConsent = { ...base, typed: "+91 98765 43210", consentFor: "+919876543210" };
+    expect(testFormState(typedConsent).ready).toBe(true);
+    expect(testFormState({ ...typedConsent, typed: "+91 98765 43211" }).ready).toBe(false);
+    expect(testFormState({ ...typedConsent, typed: null }).ready).toBe(false);
+    // Same number written differently is the same destination.
+    expect(testFormState({ ...typedConsent, typed: "+91-98765-43210" }).ready).toBe(true);
   });
   it("uses the server default (omits phone) while the masked value is untouched", () => {
-    const s = testFormState({ ...base, consent: true });
-    expect(s.usingDefault).toBe(true);
-    expect(s.phone).toBeUndefined();
-    expect(testFormState({ ...base, typed: "•••• 1234", consent: true }).usingDefault).toBe(true);
+    expect(testFormState(ok).phone).toBeUndefined();
+    expect(testFormState({ ...ok, typed: "•••• 1234" }).usingDefault).toBe(true);
   });
   it("locks without a default or valid typed number, and when the country is not allowed", () => {
-    expect(testFormState({ ...base, masked: null, consent: true }).ready).toBe(false);
-    expect(testFormState({ ...base, masked: null, demo: true, consent: true }).ready).toBe(true);
-    expect(testFormState({ ...base, typed: "98765", consent: true }).ready).toBe(false);
-    const us = testFormState({ ...base, typed: "+1 415 555 0100", consent: true });
+    expect(testFormState({ ...ok, masked: null }).ready).toBe(false);
+    expect(testFormState({ ...ok, masked: null, demo: true }).ready).toBe(true);
+    expect(testFormState({ ...base, typed: "98765", consentFor: "98765" }).ready).toBe(false);
+    const us = testFormState({ ...base, typed: "+1 415 555 0100", consentFor: "+14155550100" });
     expect(us.ready).toBe(false);
     expect(us.countryProblem).toBe(true);
-    const ok = testFormState({ ...base, typed: "+91 98765 43210", consent: true });
-    expect(ok.ready).toBe(true);
-    expect(ok.phone).toBe("+919876543210");
+    const good = testFormState({ ...base, typed: "+91 98765 43210", consentFor: "+919876543210" });
+    expect(good.ready).toBe(true);
+    expect(good.phone).toBe("+919876543210");
   });
-  it("waits for settings", () => {
-    expect(testFormState({ ...base, consent: true, settingsLoaded: false }).ready).toBe(false);
+  it("waits for settings and for server support", () => {
+    expect(testFormState({ ...ok, settingsLoaded: false }).ready).toBe(false);
+    expect(testFormState({ ...ok, supported: false }).ready).toBe(false);
+  });
+});
+
+describe("testCallFields", () => {
+  it("always carries literal consent and only the fields that are set", () => {
+    expect(testCallFields({})).toEqual({ consent: true });
+    expect(testCallFields({ phone: "+919876543210", name: "  Asha " })).toEqual({ phone: "+919876543210", name: "Asha", consent: true });
   });
 });
 
