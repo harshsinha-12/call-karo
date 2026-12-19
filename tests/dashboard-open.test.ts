@@ -51,12 +51,27 @@ describe("DASHBOARD_AUTH_DISABLED", () => {
     expect((await proxy(request("/login?next=https://unrelated.example.invalid"))).headers.get("Location")).toBe(`${base}/dashboard`);
   });
 
-  it("refuses live calls, calls to saved applicant numbers, and applicant phone edits", async () => {
-    expect(featureFlags().liveCalls).toBe(false);
+  it("allows a confirmed live call when live calls are enabled", async () => {
+    outbound.mockResolvedValue(Response.json({ status: "done", call_sid: "fixture-sid" }));
+    expect(featureFlags().liveCalls).toBe(true);
     const live = await submit({ mode: "live", confirm: true });
+    expect(live.status).toBe(200);
+    expect(await live.json()).toMatchObject({ status: "queued" });
+    expect(outbound).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["true", {}],
+    ["false", { confirm: true }],
+  ])("refuses a live call when ALLOW_LIVE_CALLS is %s and the body is %j", async (allowed, body) => {
+    vi.stubEnv("ALLOW_LIVE_CALLS", allowed);
+    const live = await submit({ mode: "live", ...body });
     expect(live.status).toBe(403);
     expect(await live.json()).toMatchObject({ error: { code: "live_call_forbidden" } });
+    expect(outbound).not.toHaveBeenCalled();
+  });
 
+  it("refuses test calls to saved applicant numbers and applicant phone edits", async () => {
     const [{ id, phone }] = await repo.listCandidates();
     vi.stubEnv("TEST_CALL_COUNTRY_CODES", "+91,+1");
     vi.spyOn(repo, "listCandidates").mockResolvedValueOnce([{ ...(await repo.getCandidate(id))!, phone: "+12025550123" }]);

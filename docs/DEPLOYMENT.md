@@ -188,7 +188,7 @@ where routine_schema = 'public' and grantee in ('anon', 'authenticated');
 | `SUPABASE_URL` | Yes (persistent mode) | Missing silently switches the whole app to demo mode | none | Supabase > Settings > API | `https://abcd1234.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes (persistent mode) | Same silent demo fallback; also shared judge cooldown and login limit | none | Supabase > Settings > API | `eyJ...` or `sb_secret_...` |
 | `DASHBOARD_PASSWORD` | Yes | Dashboard pages and `/api/*` return 503 `dashboard_unconfigured`; login impossible | none | You choose; long and random | `correct-horse-battery-staple-92` |
-| `DASHBOARD_AUTH_DISABLED` | Optional | `true` opens the dashboard and APIs to anyone (all applicant data included), forces live calls off, and refuses calls to saved applicant numbers | `false` | You choose | `false` |
+| `DASHBOARD_AUTH_DISABLED` | Optional | `true` opens the dashboard and APIs to anyone (all applicant data included). With `ALLOW_LIVE_CALLS=true`, anyone with the link can also place live calls. Test calls to saved applicant numbers and applicant phone edits stay refused | `false` | You choose | `false` |
 | `CALLKARO_API_KEY` | Yes for real calls | Outbound calls fail with 503 `callkaro_unconfigured` | none | app.callkaro.ai API settings | `ck_...` (opaque) |
 | `CALLKARO_AGENT_ID` | Yes for real calls | Same 503 | none | app.callkaro.ai agent page | opaque id |
 | `CALLKARO_WEBHOOK_SECRET` | Yes | Webhook returns 503 `webhook_unconfigured`; no call results are ever stored | none | You generate: `openssl rand -hex 32` | 64 hex chars |

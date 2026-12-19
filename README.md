@@ -103,7 +103,9 @@ erDiagram
 | Daily cap | `TEST_CALL_DAILY_CAP`, default 30 test calls per UTC day |
 | Countries | `TEST_CALL_COUNTRY_CODES` restricts test numbers, default `+91` |
 | Recording download | Server fetches only over HTTPS from CallKaro's recording host |
-| Open mode | `DASHBOARD_AUTH_DISABLED=true` removes the passcode for everyone. Live calls are refused, and test calls to saved applicant numbers are blocked |
+| Open mode | `DASHBOARD_AUTH_DISABLED=true` removes the passcode for everyone. With `ALLOW_LIVE_CALLS=true`, anyone with the app link can place live calls. Test calls to saved applicant numbers and applicant phone edits are blocked |
+
+**Calls are conditional for now.** As of 2026-12-19, compliance is not yet verified on the CallKaro account behind this project, so calls are expected to connect only to the owner's OTP-verified number. Anyone else would need to verify their number with an OTP on CallKaro first. CallKaro applies this restriction, not the app: the app has no OTP step, so turning on live calls does not by itself make other numbers reachable.
 
 ## CallKaro platform changes
 
@@ -197,7 +199,7 @@ For the full step-by-step checklist (Supabase, env profiles, Vercel, CallKaro we
 | `SUPABASE_URL` | Empty | Supabase project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Empty | Server-only Supabase secret key or legacy service-role JWT. |
 | `DASHBOARD_PASSWORD` | Empty | Shared dashboard passcode. Required for protected dashboard and API routes, including demo. |
-| `DASHBOARD_AUTH_DISABLED` | `false` | Exactly `true` opens the dashboard and APIs to anyone and forces live calls off. |
+| `DASHBOARD_AUTH_DISABLED` | `false` | Exactly `true` opens the dashboard and APIs to anyone. Live calls still follow `ALLOW_LIVE_CALLS`. |
 | `TRUST_PROXY` | `false` | Outside Vercel, `true` permits a trusted reverse proxy to supply one client IP via `X-Forwarded-For`. |
 | `DASHBOARD_TRUSTED_CLIENT_IP_HEADER` | Empty | Outside Vercel, the name of a trusted proxy header carrying one client IP. |
 | `CALLKARO_API_KEY` | Empty | Server-only CallKaro API key for outbound calls. |

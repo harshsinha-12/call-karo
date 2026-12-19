@@ -6,7 +6,7 @@ export function effectiveResumeMaxBytes(env: NodeJS.ProcessEnv = process.env) {
   return Math.min(Number(configured), 5 * 1024 * 1024);
 }
 
-/** Opt-in only: opens the dashboard and its APIs to anyone, and forces live calls off. */
+/** Opt-in only: opens the dashboard and its APIs to anyone, including live calls when those are enabled. */
 export function dashboardAuthDisabled(env: NodeJS.ProcessEnv = process.env) {
   return env.DASHBOARD_AUTH_DISABLED === "true";
 }
@@ -16,7 +16,7 @@ export function featureFlags(env: NodeJS.ProcessEnv = process.env): FeatureFlags
   return {
     judge: env.JUDGE_ENABLED === "true",
     enrichment: !demo && !!env.MONID_API_KEY?.trim() && env.ENRICHMENT_ENABLED === "true",
-    liveCalls: !demo && !dashboardAuthDisabled(env) && env.ALLOW_LIVE_CALLS === "true",
+    liveCalls: !demo && env.ALLOW_LIVE_CALLS === "true",
     demo,
   };
 }
