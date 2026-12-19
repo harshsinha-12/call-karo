@@ -75,7 +75,7 @@ export function TesterFields({ form, settings, disabled, showName = true, showRe
         </div>
       )}
       {!form.supported && <p role="alert" className="t-small rounded-lg bg-warn-soft px-3.5 py-2.5 text-warn">This server does not support custom test numbers yet. Test calls are disabled.</p>}
-      <Checkbox id={`${idPrefix}-consent`} checked={form.consent} onChange={form.setConsent} disabled={!form.canConsent}>{TEST_CONSENT}</Checkbox>
+      <Checkbox id={`${idPrefix}-consent`} checked={form.consent} onChange={form.setConsent} disabled={disabled || !form.canConsent}>{TEST_CONSENT}</Checkbox>
     </div>
   );
 }
