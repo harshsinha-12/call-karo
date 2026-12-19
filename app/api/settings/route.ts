@@ -1,4 +1,5 @@
 import { settingsPatchSchema, type SettingsResponse } from "@/lib/contract";
+import { effectiveResumeMaxBytes } from "@/lib/env";
 import { handle, HttpError, json, readJson } from "@/lib/http";
 import { repository, type Repository } from "@/lib/repository";
 import { effectiveFlags, enrichmentAvailable } from "@/lib/settings";
@@ -18,6 +19,7 @@ async function settings(repo: Repository) {
     enrichmentAvailable: enrichmentAvailable(),
     testPhoneMasked: phone ? `•••• ${phone.slice(-4)}` : null,
     testCallCountryCodes: testCallCountryCodes(),
+    resumeMaxBytes: effectiveResumeMaxBytes(),
   });
 }
 

@@ -103,6 +103,7 @@ For the full step-by-step checklist (Supabase, env profiles, Vercel, CallKaro we
 | `OPENAI_API_KEY` | Empty | Server-side key for the OpenAI Responses API, used for judging and resume summaries. |
 | `OPENAI_JUDGE_MODEL` | Empty | OpenAI model ID with strict structured output support. |
 | `OPENAI_RESUME_MODEL` | `OPENAI_JUDGE_MODEL` | Optional model override for resume summaries. The model must support strict structured outputs. |
+| `RESUME_MAX_BYTES` | `4194304` (4 MiB) | Positive byte limit for each PDF. Values above `5242880` are capped at 5 MiB. |
 | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Optional public site URL used for Open Graph and Twitter preview metadata. |
 | `ENRICHMENT_ENABLED` | `false` | Default enrichment setting for persistent mode when a Monid key is available. The dashboard can override it. |
 | `MONID_API_KEY` | Empty | Server-only Monid REST API key. |
@@ -168,11 +169,11 @@ See [Monid LinkedIn profile input](https://monid.ai/blog/guides/proxycurl-shutdo
 
 ## Resumes and interview questions
 
-Upload a text-based PDF of up to 5 MiB to an applicant or test profile. The server sends up to 30,000 characters of extracted text to OpenAI to produce a structured summary. Supabase holds the extracted text, summary, filename, and byte size. The original PDF is discarded after processing. The dashboard API exposes the summary and filename. Deleting the resume or its profile removes the resume record from Supabase.
+Upload a text-based PDF of up to 4 MiB by default to an applicant or test profile. `GET /api/settings` exposes the effective `resumeMaxBytes`. The server sends up to 30,000 characters of extracted text to OpenAI to produce a structured summary. Supabase holds the extracted text, summary, filename, and byte size. The original PDF is discarded after processing. The dashboard API exposes the summary and filename. Deleting the resume or its profile removes the resume record from Supabase.
 
 Outbound calls send CallKaro a compact `resume_summary` and up to three grounded topics in `resume_probes`, separated by ` | `. Calls without resume context send `No resume on file.` and `none`. A test call linked to an applicant uses the tester's own name and omits applicant resume context. Paste the [resume prompt block](docs/AGENT_RESUME_PROMPT.md) into the agent's existing technical stage.
 
-Vercel's default 4.5 MB request limit includes multipart overhead. For the full 5 MiB file limit on eligible Pro and Enterprise deployments, enable Fluid Compute, select Performance (4 GB) memory, and set `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1` before redeploying. See the [Vercel request body limits](https://vercel.com/docs/errors/function_payload_too_large).
+Vercel's default 4.5 MB request limit includes multipart overhead. To raise the file limit to 5 MiB on eligible Pro and Enterprise deployments, enable Fluid Compute, select Performance (4 GB) memory, and set `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1` and `RESUME_MAX_BYTES=5242880` before redeploying. See the [Vercel request body limits](https://vercel.com/docs/errors/function_payload_too_large).
 
 ## Call history and applicant edits
 

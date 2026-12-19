@@ -210,7 +210,7 @@ export const resumeSchema = z.object({
 });
 export type Resume = z.infer<typeof resumeSchema>;
 export const resumeUploadField = "file";
-export const resumeMaxBytes = 5 * 1024 * 1024;
+export const resumeMaxBytes = 4 * 1024 * 1024;
 export type UploadResumeResponse = Resume;
 export type DeleteResumeResponse = { resume: null };
 export const candidateDetailSchema = candidateSchema.extend({
@@ -247,6 +247,7 @@ export const settingsSchema = z.object({
   // Older deployments omit these fields.
   enrichmentAvailable: z.boolean().optional(),
   testCallCountryCodes: z.array(z.string()).optional(),
+  resumeMaxBytes: z.number().int().positive().optional(),
 });
 export type SettingsResponse = z.infer<typeof settingsSchema>;
 export type CandidatesResponse = Candidate[];

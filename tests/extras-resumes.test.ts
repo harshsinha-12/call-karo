@@ -51,6 +51,7 @@ beforeEach(async () => {
   vi.stubEnv("OPENAI_API_KEY", "fixture-key");
   vi.stubEnv("OPENAI_JUDGE_MODEL", "judge-model");
   vi.stubEnv("OPENAI_RESUME_MODEL", undefined);
+  vi.stubEnv("RESUME_MAX_BYTES", undefined);
   vi.stubEnv("CALLKARO_API_KEY", "fixture-key");
   vi.stubEnv("CALLKARO_AGENT_ID", "fixture-agent");
   vi.stubEnv("TEST_CALL_COUNTRY_CODES", "+91");
@@ -84,6 +85,23 @@ it("checks multipart, signature, type, size, and text before any provider reques
   const noKey = await upload(pdf("Built a task dashboard"));
   expect(noKey.status).toBe(503);
   expect(await noKey.json()).toMatchObject({ error: { code: "resume_unconfigured" } });
+  expect(provider).not.toHaveBeenCalled();
+});
+
+it("reports the configured upload limit for oversized files and multipart bodies", async () => {
+  const defaultResponse = await upload(new Uint8Array(4194305));
+  expect(defaultResponse.status).toBe(413);
+  expect(await defaultResponse.json()).toMatchObject({ error: { message: expect.stringContaining("4,194,304 bytes") } });
+
+  vi.stubEnv("RESUME_MAX_BYTES", "2048");
+  expect((await upload(new Uint8Array(2048))).status).toBe(422);
+  for (const size of [2049, 2048 + 16 * 1024]) {
+    const oversized = await upload(new Uint8Array(size));
+    expect(oversized.status).toBe(413);
+    expect(await oversized.json()).toEqual({
+      error: { code: "resume_too_large", message: "The PDF must be 2,048 bytes or smaller." },
+    });
+  }
   expect(provider).not.toHaveBeenCalled();
 });
 

@@ -5,6 +5,7 @@ All endpoints below require dashboard authentication. Responses use the same JSO
 ## Settings
 
 - `GET /api/settings` returns the existing flags plus `enrichmentAvailable`, `testCallCountryCodes` (country dial codes such as `["+91"]`), and `testPhoneMasked` (masked default destination or null). With a Monid key and persistent storage, `flags.enrichment` reflects the saved setting, or the deployment default if unset. Demo always reports enrichment off and unavailable.
+- `resumeMaxBytes` is the effective PDF file size limit in bytes. It defaults to 4194304 (4 MiB) and can be changed with `RESUME_MAX_BYTES`, up to 5242880 (5 MiB).
 - `PATCH /api/settings` accepts `{enrichment: boolean}` and returns the same object as GET. Returns 503 `enrichment_unavailable` in demo mode or without a Monid key.
 - Candidate lists, detail, and the enrichment endpoint use the effective flag. The Monid daily cap still applies.
 
@@ -20,11 +21,11 @@ Consent must be literally true (400 `test_consent_required` for omitted or false
 
 ## Resumes
 
-- `POST /api/candidates/{id}/resume` takes multipart form data with one PDF in field `file` (up to 5 MiB at the app layer). Returns 200 `{filename, summary, updatedAt}` and replaces the previous resume on success.
+- `POST /api/candidates/{id}/resume` takes multipart form data with one PDF in field `file`, up to the `resumeMaxBytes` limit from Settings. Returns 200 `{filename, summary, updatedAt}` and replaces the previous resume on success.
 - `DELETE /api/candidates/{id}/resume` returns 200 `{resume: null}`, including if the existing profile has no resume.
 - `GET /api/candidates/{id}` and `PATCH /api/candidates/{id}` include `resume`, either the same three fields as upload or null. The API serves neither stored extracted text nor the PDF.
 
-Errors include 400 `invalid_resume_upload`, 413 `resume_too_large`, 422 `invalid_pdf` or `no_extractable_text`, 503 `resume_unconfigured`, and 502 `resume_failed`. An unknown ID returns 404 `not_found`.
+Errors include 400 `invalid_resume_upload`, 413 `resume_too_large` with the effective limit in the message, 422 `invalid_pdf` or `no_extractable_text`, 503 `resume_unconfigured`, and 502 `resume_failed`. An unknown ID returns 404 `not_found`.
 
 Vercel's default request limit is 4.5 MB including multipart overhead. See the [deployment requirements for the full 5 MiB limit](../README.md#resumes-and-interview-questions).
 
