@@ -1,18 +1,24 @@
 import "server-only";
 import type { OutboundDialTarget, OutboundReservation } from "./callkaro";
 import type { EnrichmentReservation, EnrichmentSources } from "./monid";
+import type { StoredResume } from "./resume";
 import type { JudgeUpdate } from "./judge";
 import type { EndedCall, WebhookMatch } from "./call-ended";
 import { randomUUID } from "node:crypto";
-import type { Call, CallListItem, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment, UpdateCandidateRequest } from "./contract";
+import type { Call, CallListItem, Candidate, CandidateRecord, CallRequest, CreateCandidateRequest, Enrichment, Resume, UpdateCandidateRequest } from "./contract";
 import { demoCalls, demoCandidates, demoEnrichments } from "./seed";
 import { featureFlags } from "./env";
 import { SupabaseRepository } from "./supabase-repository";
 
 export interface Repository {
+  getEnrichmentSetting(): Promise<boolean | null>;
+  setEnrichmentSetting(value: boolean): Promise<void>;
+  getResume(id: string): Promise<Resume | null>;
+  saveResume(id: string, resume: StoredResume): Promise<void>;
+  deleteResume(id: string): Promise<void>;
   listCandidates(): Promise<Candidate[]>;
   getCandidate(id: string): Promise<Candidate | null>;
-  createCandidate(input: CreateCandidateRequest): Promise<Candidate>;
+  createCandidate(input: CreateCandidateRequest, selfTest?: boolean): Promise<Candidate>;
   updateCandidate(id: string, patch: UpdateCandidateRequest): Promise<boolean>;
   listCalls(mode?: CallRequest["mode"]): Promise<CallListItem[]>;
   candidateCalls(id: string): Promise<Call[]>;
@@ -48,8 +54,11 @@ export function showCandidateCalls(candidate: Candidate, includeTest: boolean): 
 }
 
 export class MemoryRepository implements Repository {
+  private enrichmentSetting: boolean | null = null;
+  private resumes = new Map<string, StoredResume>();
   protected candidates: CandidateRecord[];
   protected calls: Call[];
+  private testDestinations = new Map<string, string | null>();
   private outboundKeys = new Map<string, string>();
   private callRate = { minute: -1, total: 0, byCandidate: new Map<string, number>() };
   private judgeAttempts = new Map<string, string>();
@@ -66,8 +75,31 @@ export class MemoryRepository implements Repository {
     }
   }
 
+  async getEnrichmentSetting() {
+    return this.enrichmentSetting;
+  }
+
+  async setEnrichmentSetting(value: boolean) {
+    this.enrichmentSetting = value;
+  }
+
+  async getResume(id: string) {
+    const resume = this.resumes.get(id);
+    if (!resume) return null;
+    const { filename, summary, updatedAt } = resume;
+    return { filename, summary, updatedAt };
+  }
+
+  async saveResume(id: string, resume: StoredResume) {
+    this.resumes.set(id, resume);
+  }
+
+  async deleteResume(id: string) {
+    this.resumes.delete(id);
+  }
+
   async listCandidates() {
-    return Promise.all(this.candidates.map((candidate) => this.view(candidate)));
+    return Promise.all(this.candidates.filter((candidate) => !candidate.self_test).map((candidate) => this.view(candidate)));
   }
 
   async getCandidate(id: string) {
@@ -75,8 +107,9 @@ export class MemoryRepository implements Repository {
     return candidate ? this.view(candidate) : null;
   }
 
-  async createCandidate(input: CreateCandidateRequest) {
+  async createCandidate(input: CreateCandidateRequest, selfTest = false) {
     const candidate = {
+      ...(selfTest ? { self_test: true } : {}),
       id: randomUUID(), created_at: new Date().toISOString(), phone: input.phone,
       name: input.name ?? null, college: input.college ?? null, city: input.city ?? null,
       graduation_year: input.graduation_year ?? null, github_url: input.github_url ?? null,
@@ -142,16 +175,37 @@ export class MemoryRepository implements Repository {
       if (call.candidate_id !== candidateId || call.mode !== mode) return false;
       const previousKey = this.outboundKeys.get(call.id) ?? null;
       if (previousKey !== key) return false;
-      return key !== null || call.status === "pending" || call.status === "queued"
+      if (key !== null) return true;
+      if (mode === "test" && this.testDestinations.has(call.id)
+        && this.testDestinations.get(call.id) !== target.testNumber) return false;
+      return call.status === "pending" || call.status === "queued"
         || (call.status === "ended" && Date.parse(call.ended_at ?? call.created_at) >= recentCutoff);
     });
     if (existing) return { kind: "reused", callId: existing.id, status: existing.status };
     const candidate = this.candidates.find((item) => item.id === candidateId);
     if (candidate?.phone !== target.expectedPhone) return { kind: "candidate_phone_changed" };
-    if (mode === "test" && candidate.phone === target.testNumber) return { kind: "test_destination_conflict" };
+    if (mode === "test") {
+      if (target.consent !== true) throw new Error("Test consent is required");
+      if (candidate.self_test && target.testNumber && candidate.phone !== target.testNumber) {
+        return { kind: "test_destination_changed" };
+      }
+      if (this.candidates.some((item) => !item.self_test && item.phone === target.testNumber)) {
+        return { kind: "test_destination_conflict" };
+      }
+      const now = Date.now();
+      const today = new Date(now).toISOString().slice(0, 10);
+      const testCalls = this.calls.filter((call) => call.mode === "test");
+      const todayCount = testCalls.filter((call) => call.created_at.startsWith(today)).length;
+      if (todayCount >= (target.testDailyCap ?? 30)) return { kind: "test_daily_limit" };
+    }
     if (!this.takeCallRateSlot(candidateId)) return { kind: "rate_limited" };
 
     const call = this.createOutboundCall(candidateId, mode);
+    if (mode === "test") {
+      this.testDestinations.set(call.id, target.testNumber);
+      call.test_consent = true;
+      call.test_consent_at = call.created_at;
+    }
     if (key !== null) this.outboundKeys.set(call.id, key);
     return { kind: "created", callId: call.id, status: call.status };
   }

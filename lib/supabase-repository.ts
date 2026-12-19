@@ -3,10 +3,11 @@ import { z } from "zod";
 import { outboundReservationSchema, type OutboundDialTarget } from "./callkaro";
 import { ingestionSchema, type EndedCall, type WebhookMatch } from "./call-ended";
 import {
-  callListItemSchema, callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema,
+  callListItemSchema, callSchema, callStatusSchema, candidateRecordSchema, candidateSchema, enrichmentSchema, resumeSchema,
   type CallRequest, type CreateCandidateRequest, type Enrichment, type UpdateCandidateRequest,
 } from "./contract";
 import { enrichmentReservationSchema, type EnrichmentSources } from "./monid";
+import type { StoredResume } from "./resume";
 import type { JudgeUpdate } from "./judge";
 import type { Call } from "./contract";
 import type { Repository } from "./repository";
@@ -36,7 +37,9 @@ export class SupabaseRepository implements Repository {
       ...options, headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(6000),
     });
     if (!response.ok) throw new Error(`Supabase request failed with HTTP ${response.status}`);
-    return response.status === 204 ? null : response.json();
+    // Minimal writes can succeed with an empty body even when the status is 201.
+    const body = await response.text();
+    return body === "" ? null : JSON.parse(body);
   }
 
   private async rows<T>(path: string, schema: z.ZodType<T>, filters: Record<string, string>): Promise<T[]> {
@@ -56,18 +59,53 @@ export class SupabaseRepository implements Repository {
     }
   }
 
+  async getEnrichmentSetting() {
+    const [setting] = await this.rows("app_settings", z.object({ value: z.boolean() }), {
+      key: "eq.enrichment", select: "value",
+    });
+    return setting?.value ?? null;
+  }
+
+  async setEnrichmentSetting(value: boolean) {
+    await this.request("app_settings", { on_conflict: "key" }, {
+      method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ key: "enrichment", value, updated_at: new Date().toISOString() }),
+    });
+  }
+
+  async getResume(id: string) {
+    const [resume] = await this.rows("candidate_resumes", resumeSchema, {
+      candidate_id: `eq.${id}`, select: "filename,summary,updatedAt:updated_at",
+    });
+    return resume ?? null;
+  }
+
+  async saveResume(id: string, resume: StoredResume) {
+    const { filename, summary, updatedAt, extractedText, byteSize } = resume;
+    await this.request("candidate_resumes", { on_conflict: "candidate_id" }, {
+      method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({
+        candidate_id: id, filename, summary, updated_at: updatedAt, extracted_text: extractedText, byte_size: byteSize,
+      }),
+    });
+  }
+
+  async deleteResume(id: string) {
+    await this.request("candidate_resumes", { candidate_id: `eq.${id}` }, { method: "DELETE" });
+  }
+
   listCandidates() {
     return this.allRows("candidate_summaries", candidateSchema, {});
   }
 
   async getCandidate(id: string) {
-    const [candidate] = await this.rows("candidate_summaries", candidateSchema, { id: `eq.${id}` });
+    const [candidate] = await this.rows("screening_profiles", candidateSchema, { id: `eq.${id}` });
     return candidate ?? null;
   }
 
-  async createCandidate(input: CreateCandidateRequest) {
+  async createCandidate(input: CreateCandidateRequest, selfTest = false) {
     const result = await this.request("candidates", {}, {
-      method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(input),
+      method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...input, self_test: selfTest }),
     });
     const [candidate] = databaseResult(z.tuple([candidateRecordSchema]), result);
     return { ...candidate, latestCall: null, priority: null };
@@ -102,10 +140,11 @@ export class SupabaseRepository implements Repository {
     }));
   }
 
-  async reserveJudgeAttempt(key: string, cap: number) {
-    return databaseResult(z.enum(["reserved", "cooldown", "cap_reached"]), await this.rpc("reserve_judge_attempt", {
-      target_key: key, daily_cap: cap,
-    }));
+  async reserveJudgeAttempt(key: string) {
+    return databaseResult(z.discriminatedUnion("status", [
+      z.object({ status: z.literal("reserved") }),
+      z.object({ status: z.literal("cooldown"), retry_after_seconds: z.number().int().positive() }),
+    ]), await this.rpc("reserve_judge_attempt", { target_key: key }));
   }
 
   async saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate) {
@@ -116,6 +155,12 @@ export class SupabaseRepository implements Repository {
   }
 
   async beginOutboundCall(candidateId: string, mode: CallRequest["mode"], key: string | null, target: OutboundDialTarget) {
+    if (mode === "test") {
+      return databaseResult(outboundReservationSchema, await this.rpc("begin_test_call", {
+        target_id: candidateId, request_key: key, expected_phone: target.expectedPhone,
+        test_number: target.testNumber, consent: target.consent, daily_cap: target.testDailyCap,
+      }));
+    }
     return databaseResult(outboundReservationSchema, await this.rpc("begin_outbound_call", {
       target_id: candidateId, call_mode: mode, request_key: key,
       expected_phone: target.expectedPhone, test_number: target.testNumber,

@@ -1,4 +1,5 @@
 import { reusedFinishedCall, REUSED_MESSAGE } from "@/lib/ui/candidates";
+import type { TestFields } from "@/lib/ui/test-call";
 import type { CallRequest, Candidate, UpdateCandidateRequest } from "@/lib/contract";
 
 export type BatchResult = { state: "queued" } | { state: "failed"; message: string; code?: string };
@@ -28,8 +29,19 @@ export async function runBatch(
   onResult?: (id: string, r: BatchResult) => void,
   /** Runs right before each dial. Return a message to stop the batch without dialing (for example, the applicant changed). */
   guard?: (id: string) => string | null,
+  /** Required for Test mode: destination, optional name and the literal consent. Without it nothing is dialed. */
+  test?: TestFields,
 ): Promise<Record<string, BatchResult>> {
   const out: Record<string, BatchResult> = {};
+  if (mode === "test" && test?.consent !== true) {
+    // Never send a Test call without the tester's consent. Every item fails visibly instead.
+    for (const { id } of batch) {
+      const r: BatchResult = { state: "failed", code: "test_consent_required", message: "Confirm consent for the number shown before placing test calls." };
+      out[id] = r;
+      onResult?.(id, r);
+    }
+    return out;
+  }
   for (const { id } of batch) {
     if (cancelled()) break;
     const blocked = guard?.(id);
@@ -41,7 +53,7 @@ export async function runBatch(
     }
     let r: BatchResult;
     try {
-      const res = await place(id, mode === "live" ? { mode, confirm: true } : { mode }, newDialKey());
+      const res = await place(id, mode === "live" ? { mode, confirm: true } : { mode, ...test! }, newDialKey());
       const status = (res as { status?: string } | null)?.status;
       r = status && reusedFinishedCall(status) ? { state: "failed", code: "reused", message: REUSED_MESSAGE } : { state: "queued" };
     } catch (e) {

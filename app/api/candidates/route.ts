@@ -1,5 +1,5 @@
 import { candidateInputSchema, candidateQuerySchema, type Candidate, type CandidateQuery } from "@/lib/contract";
-import { featureFlags } from "@/lib/env";
+import { effectiveFlags } from "@/lib/settings";
 import { handle, json, readJson } from "@/lib/http";
 import { repository, showCandidateCalls } from "@/lib/repository";
 
@@ -12,8 +12,8 @@ function rank(candidate: Candidate, sort: CandidateQuery["sort"]) {
 export function GET(request: Request) {
   return handle(async () => {
     const { sort, status, includeTest } = candidateQuerySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
-    const candidates = await repository().listCandidates();
-    const flags = featureFlags();
+    const repo = repository();
+    const [candidates, flags] = await Promise.all([repo.listCandidates(), effectiveFlags(repo)]);
     const showTests = includeTest ?? !flags.liveCalls;
     return json(candidates
       .map((candidate) => flags.enrichment || flags.demo ? candidate : { ...candidate, priority: null })

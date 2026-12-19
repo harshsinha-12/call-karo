@@ -14,9 +14,11 @@ import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { shouldPoll } from "@/lib/ui/candidates";
+import { cooldownEnd, cooldownMessage, remainingSeconds } from "@/lib/ui/cooldown";
 import { LANGUAGE, OWNERSHIP, VERDICT, clock, duration, sub, when } from "@/lib/ui/format";
 import { AudioPlayer } from "./audio-player";
 import { CallDialog } from "@/components/call/call-dialog";
+import { ResumePanel } from "@/components/resume/resume-panel";
 
 export function ReportView({ id }: { id: string }) {
   const { settings, refresh } = useData();
@@ -24,6 +26,18 @@ export function ReportView({ id }: { id: string }) {
   const [detail, setDetail] = useState<CandidateDetail | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [judging, setJudging] = useState(false);
+  // Epoch ms when the per-call judge cooldown ends, from a 429 judge_cooldown. Null when not cooling down.
+  const [cooldown, setCooldown] = useState<{ callId: string; until: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!cooldown) return;
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (remainingSeconds(cooldown.until, n) === 0) setCooldown(null);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
   const [enriching, setEnriching] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
 
@@ -92,6 +106,7 @@ export function ReportView({ id }: { id: string }) {
   const flags = settings?.flags;
   const pc = call?.post_call ?? null;
   const judge = flags?.judge ? call?.judge ?? null : null;
+  const coolLeft = cooldown && call && cooldown.callId === call.id ? remainingSeconds(cooldown.until, now) : 0;
   const verdict = pc?.recommendation ? VERDICT[pc.recommendation] : null;
   const showPriority = !!flags && (flags.enrichment || flags.demo);
   const priority = showPriority ? detail.priority : null;
@@ -103,7 +118,13 @@ export function ReportView({ id }: { id: string }) {
     if (!call) return;
     setJudging(true);
     try { await api.judge(call.id); await load(); await refresh(); toast("success", "Judge finished."); }
-    catch (e) { toast("error", e instanceof ApiError ? e.message : "Judge failed."); }
+    catch (e) {
+      if (e instanceof ApiError && e.code === "judge_cooldown") {
+        const n = Date.now();
+        setNow(n);
+        setCooldown({ callId: call.id, until: cooldownEnd(n, e.retryAfterSeconds) });
+      } else toast("error", e instanceof ApiError ? e.message : "Judge failed.");
+    }
     finally { setJudging(false); }
   }
   async function enrich() {
@@ -112,6 +133,10 @@ export function ReportView({ id }: { id: string }) {
     catch (e) { toast("error", e instanceof ApiError ? e.message : "Enrichment failed."); }
     finally { setEnriching(false); }
   }
+
+  const resumePanel = (
+    <ResumePanel candidateId={id} resume={detail.resume ?? null} onChange={(resume) => setDetail((d) => (d ? { ...d, resume } : d))} />
+  );
 
   return (
     <div>
@@ -137,20 +162,27 @@ export function ReportView({ id }: { id: string }) {
         </div>
         <div className="flex gap-3">
           {flags?.judge && call && (
-            <Button onClick={rerun} loading={judging} disabled={call.status !== "ended"}>Re-run judge</Button>
+            <Button onClick={rerun} loading={judging} disabled={call.status !== "ended" || coolLeft > 0} aria-describedby={coolLeft > 0 ? "judge-cooldown" : undefined}>
+              {coolLeft > 0 ? `Re-run in ${coolLeft}s` : "Re-run judge"}
+            </Button>
           )}
           <Button variant="primary" onClick={() => setCallOpen(true)}>{call || testCalls.length || otherCalls.length ? "Call again" : "Call"}</Button>
         </div>
       </div>
 
+      {coolLeft > 0 && <p id="judge-cooldown" role="status" className="t-small mt-3 text-right text-ink-3">{cooldownMessage(coolLeft)}</p>}
+
       {!call ? (
         <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
           <Card className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <div className="t-heading">No live calls yet</div>
-            <p className="t-body mb-4 mt-1 text-ink-3">{testCalls.length ? "Test calls are listed below and never count as results." : "Place a call to get a screening report."}</p>
+            <div className="t-heading">{detail.self_test ? "Test profile" : "No live calls yet"}</div>
+            <p className="t-body mb-4 mt-1 text-ink-3">{testCalls.length ? (detail.self_test ? "Test calls for this profile are listed below." : "Test calls are listed below and never count as results.") : "Place a call to get a screening report."}</p>
             <Button variant="primary" onClick={() => setCallOpen(true)}>Call</Button>
           </Card>
-          {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} canCheck={!!flags?.enrichment} />}
+          <div className="space-y-5">
+            {resumePanel}
+            {showPriority && !detail.self_test && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} canCheck={!!flags?.enrichment} />}
+          </div>
         </div>
       ) : (
         <>
@@ -267,7 +299,8 @@ export function ReportView({ id }: { id: string }) {
               </div>
             </Card>
 
-            {showPriority && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} canCheck={!!flags?.enrichment} />}
+            {resumePanel}
+            {showPriority && !detail.self_test && <PriorityCard detail={detail} priority={priority} enriching={enriching} onEnrich={enrich} canCheck={!!flags?.enrichment} />}
           </div>
         </div>
         </>
@@ -461,7 +494,7 @@ function TestCallCard({ call, focused }: { call: Call; focused: boolean }) {
     <div id={`call-${call.id}`} aria-current={focused || undefined} className={`overflow-hidden rounded-xl border border-dashed border-accent/60 bg-surface ${focused ? "ring-2 ring-accent ring-offset-2" : ""}`}>
       <div role="status" className="t-small flex flex-wrap items-center gap-x-3 gap-y-1 bg-accent-soft px-5 py-2.5 text-ink">
         <TestChip className="bg-surface" />
-        <span>Test call. Rang the team phone, not the applicant.</span>
+        <span>{call.test_consent ? "Test call. Rang the number entered by the tester, not an applicant." : "Test call. Rang a test phone, not the applicant."}</span>
         <span className="ml-auto text-ink-3">{when(call.created_at)} IST{call.call_duration != null && ` · ${duration(call.call_duration)}`}</span>
       </div>
       <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_240px]">

@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Candidate } from "@/lib/contract";
-import { api } from "@/lib/ui/api";
+import { api, ApiError } from "@/lib/ui/api";
 import { PHONE_CHANGED, runBatch, type BatchResult } from "@/lib/ui/batch";
 import { batchSignature, isToCall } from "@/lib/ui/candidates";
 import { sub } from "@/lib/ui/format";
+import { testCallErrorMessage } from "@/lib/ui/test-call";
 import { useData } from "@/components/data-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { Checkbox } from "@/components/ui/toggle";
 import { useToast } from "@/components/ui/toast";
+import { TesterFields, useTesterForm } from "./tester-fields";
 
 type Result = BatchResult;
 
@@ -43,7 +45,7 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
   useEffect(() => { cancelled.current = false; return () => { cancelled.current = true; }; }, []);
   const live = mode === "live";
   const liveAllowed = settings?.flags.liveCalls ?? false;
-  const testReady = !!settings && (settings.flags.demo || !!settings.testPhoneMasked);
+  const form = useTesterForm(settings, { resume: false });
 
   const eligible: Candidate[] = useMemo(() => (candidates ?? []).filter(isToCall)
     .sort((a, b) => (b.priority?.score ?? -1) - (a.priority?.score ?? -1) || Date.parse(a.created_at) - Date.parse(b.created_at))
@@ -55,18 +57,27 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
 
   async function run() {
     const fixed = live ? (frozen ?? []) : eligible;
-    if (!fixed.length || (live && listChanged)) return;
+    if (!fixed.length || (live && listChanged) || (!live && !form.ready)) return;
     setBatch(fixed);
     setBusy(true);
     onRunning(true);
-    const out = await runBatch(fixed, api.placeCall, mode, () => cancelled.current,
+    // Test calls ring the number entered above and carry the tester's consent. Errors get the same specific copy as the single-call dialog.
+    const place: typeof api.placeCall = async (id, body, key) => {
+      try { return await api.placeCall(id, body, key); }
+      catch (e) {
+        if (!live && e instanceof ApiError) throw Object.assign(new Error(testCallErrorMessage(e)), { code: e.code, status: e.status });
+        throw e;
+      }
+    };
+    const out = await runBatch(fixed, place, mode, () => cancelled.current,
       (id, r) => setResults((cur) => ({ ...cur, [id]: r })),
       // Right before each dial, the applicant must still match what was confirmed.
       (id) => {
         const seen = fixed.find((c) => c.id === id);
         const now = latest.current?.find((c) => c.id === id);
         return seen && now && seen.phone !== now.phone ? PHONE_CHANGED : null;
-      });
+      },
+      live || !form.consent ? undefined : form.payload());
     setBusy(false);
     onRunning(false);
     setConfirm(false);
@@ -92,13 +103,15 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
     <div>
       <SegmentedControl label="Call mode" value={mode} onChange={(m) => { if (!busy && !batch) { setMode(m); setConfirm(false); setFrozen(null); } }}
         options={[{ value: "test", label: "Test calls" }, { value: "live", label: "Live calls", disabled: !liveAllowed }]} />
-      <p className="t-small mt-2 text-ink-3">
-        {live ? "These are real calls to real people."
-          : !settings ? (settingsFailed ? "Could not load settings. Calls stay disabled." : "Checking settings.")
-          : settings.flags.demo ? "Simulated in demo mode."
-          : settings.testPhoneMasked ? `All ring ${settings.testPhoneMasked} and send each applicant's real details to the agent as call metadata.`
-          : "No test phone is configured on the server."}
-      </p>
+      {live ? <p className="t-small mt-2 text-ink-3">These are real calls to real people.</p> : (
+        <div className="mt-4">
+          <TesterFields form={form} settings={settings} showName={false} showResume={false} idPrefix="top" disabled={busy || !!batch} />
+          <p className="t-small mt-2 text-ink-3">
+            {settings?.flags.demo ? "Simulated in demo mode. " : ""}{form.supported ? "Applicant details are not sent." : ""}
+          </p>
+        </div>
+      )}
+      {!settings && <p className="t-small mt-2 text-ink-3">{settingsFailed ? "Could not load settings. Calls stay disabled." : "Checking settings."}</p>}
       {settingsFailed && <button type="button" onClick={retrySettings} className="t-small-m mt-2 cursor-pointer text-ink underline">Retry loading settings</button>}
       <ul className="mt-4 overflow-hidden rounded-xl border border-line">
         {top.map((c) => {
@@ -136,7 +149,7 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
         {!busy && <Button variant="ghost" onClick={onClose}>{done || stopped ? "Close" : "Cancel"}</Button>}
         {stopped && <Button variant="primary" onClick={reset}>Review and retry</Button>}
         {!done && !stopped && (
-          <Button variant="primary" onClick={run} loading={busy} disabled={(live && (!confirm || listChanged)) || (!live && !testReady) || (live && !liveAllowed)}>
+          <Button variant="primary" onClick={run} loading={busy} disabled={(live && (!confirm || listChanged)) || (!live && !form.ready) || (live && !liveAllowed)}>
             {live ? `Place ${top.length} live calls` : `Place ${top.length} test calls`}
           </Button>
         )}

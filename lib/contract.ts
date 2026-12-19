@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const e164Schema = z.string().trim().regex(/^\+[1-9]\d{1,14}$/, "Use an E.164 phone number");
+const maskedTestPhoneSchema = z.string().regex(/^•••• \d{4}$/);
 export const outcomeSchema = z.enum([
   "completed", "partial", "callback_requested", "wrong_number",
   "not_interested", "no_response", "dropped",
@@ -103,7 +104,18 @@ export const enrichmentSchema = z.object({
 export type Enrichment = z.infer<typeof enrichmentSchema>;
 
 export const callStatusSchema = z.enum(["pending", "queued", "ended", "failed"]);
-export const callRequestSchema = z.object({ mode: z.enum(["test", "live"]), confirm: z.boolean().optional() });
+export const testProfileRequestSchema = z.object({
+  phone: e164Schema.optional(),
+  name: text.optional(),
+}).strict();
+export type TestProfileRequest = z.infer<typeof testProfileRequestSchema>;
+export const testProfileResponseSchema = z.object({ candidateId: z.uuid() });
+export type TestProfileResponse = z.infer<typeof testProfileResponseSchema>;
+export const callRequestSchema = testProfileRequestSchema.extend({
+  mode: z.enum(["test", "live"]),
+  confirm: z.boolean().optional(),
+  consent: z.boolean().optional(),
+}).strip();
 export type CallRequest = z.infer<typeof callRequestSchema>;
 export const outboundIdempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, "Invalid Idempotency-Key");
 export const callResponseSchema = z.object({ callId: z.uuid(), status: callStatusSchema });
@@ -124,6 +136,8 @@ export const callSchema = z.object({
   raw_post_call: z.json(),
   judge: judgeSchema.nullable(),
   judge_error: z.string().nullable(),
+  test_consent: z.boolean().nullable().optional(),
+  test_consent_at: z.iso.datetime({ offset: true }).nullable().optional(),
 });
 export type Call = z.infer<typeof callSchema>;
 
@@ -166,6 +180,7 @@ export const candidateRecordSchema = candidateInputSchema.extend({
   github_url: profileUrl.nullable(),
   linkedin_url: profileUrl.nullable(),
   created_at: z.iso.datetime({ offset: true }),
+  self_test: z.boolean().optional(),
 });
 export type CandidateRecord = z.infer<typeof candidateRecordSchema>;
 export const candidateSchema = candidateRecordSchema.extend({
@@ -175,9 +190,38 @@ export const candidateSchema = candidateRecordSchema.extend({
   priority: prioritySchema.nullable(),
 });
 export type Candidate = z.infer<typeof candidateSchema>;
+const resumeLine = (limit: number) => z.string().trim().min(1).max(limit);
+export const resumeSummarySchema = z.object({
+  headline: resumeLine(160).nullable(),
+  education: z.object({ college: resumeLine(120).nullable(), year: graduationYear.nullable() }),
+  experience: z.array(z.object({
+    company: resumeLine(100), role: resumeLine(100), one_line: resumeLine(160),
+  })).max(4),
+  projects: z.array(z.object({
+    name: resumeLine(100), one_line: resumeLine(160), tech: z.array(resumeLine(40)).max(6),
+  })).max(3),
+  skills: z.array(resumeLine(40)).max(10),
+  probe_topics: z.array(resumeLine(100)).max(3),
+});
+export type ResumeSummary = z.infer<typeof resumeSummarySchema>;
+export const resumeSchema = z.object({
+  filename: resumeLine(255),
+  summary: resumeSummarySchema,
+  updatedAt: z.iso.datetime({ offset: true }),
+});
+export type Resume = z.infer<typeof resumeSchema>;
+export const resumeUploadField = "file";
+export const resumeMaxBytes = 4 * 1024 * 1024;
+export type UploadResumeResponse = Resume;
+export type DeleteResumeResponse = { resume: null };
 export const candidateDetailSchema = candidateSchema.extend({
+  phone: z.union([e164Schema, maskedTestPhoneSchema]),
   calls: z.array(callSchema),
   enrichment: enrichmentSchema.nullable(),
+  // Older deployments omit this field.
+  resume: resumeSchema.nullable().optional(),
+}).refine(({ self_test, phone }) => self_test ? maskedTestPhoneSchema.safeParse(phone).success : e164Schema.safeParse(phone).success, {
+  path: ["phone"], message: "Test profiles use a masked phone number.",
 });
 export type CandidateDetail = z.infer<typeof candidateDetailSchema>;
 export const candidateQuerySchema = z.object({
@@ -199,7 +243,16 @@ export const featureFlagsSchema = z.object({
   demo: z.boolean(),
 });
 export type FeatureFlags = z.infer<typeof featureFlagsSchema>;
-export const settingsSchema = z.object({ flags: featureFlagsSchema, testPhoneMasked: z.string().nullable() });
+export const settingsPatchSchema = z.object({ enrichment: z.boolean() }).strict();
+export type SettingsPatchRequest = z.infer<typeof settingsPatchSchema>;
+export const settingsSchema = z.object({
+  flags: featureFlagsSchema,
+  testPhoneMasked: z.string().nullable(),
+  // Older deployments omit these fields.
+  enrichmentAvailable: z.boolean().optional(),
+  testCallCountryCodes: z.array(z.string()).optional(),
+  resumeMaxBytes: z.number().int().positive().optional(),
+});
 export type SettingsResponse = z.infer<typeof settingsSchema>;
 export type CandidatesResponse = Candidate[];
 export type CreateCandidateResponse = Candidate;
@@ -209,5 +262,28 @@ export type CallDetailResponse = Call;
 export type JudgeResponse = Judge;
 export type EnrichmentResponse = Enrichment;
 export type WebhookResponse = { received: true };
-export const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+export const errorSchema = z.object({ error: z.object({
+  code: z.string(),
+  message: z.string(),
+  retry_after_seconds: z.number().int().positive().optional(),
+}) });
 export type ApiErrorResponse = z.infer<typeof errorSchema>;
+export const extrasErrorStatus = {
+  judge_cooldown: 429,
+  enrichment_unavailable: 503,
+  test_consent_required: 400,
+  invalid_test_phone: 422,
+  test_country_not_allowed: 422,
+  test_destination_conflict: 403,
+  test_destination_changed: 409,
+  test_daily_limit: 429,
+  test_call_unconfigured: 503,
+  test_profile_only: 403,
+  invalid_resume_upload: 400,
+  resume_too_large: 413,
+  invalid_pdf: 422,
+  no_extractable_text: 422,
+  resume_unconfigured: 503,
+  resume_failed: 502,
+} as const;
+export type ExtrasErrorCode = keyof typeof extrasErrorStatus;

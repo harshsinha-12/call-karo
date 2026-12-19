@@ -41,11 +41,15 @@ describe("dashboard sessions", () => {
     expect(response.headers.has("WWW-Authenticate")).toBe(true);
     expect(await response.json()).toMatchObject({ error: { code: "dashboard_unauthorized" } });
     expect((await proxy(request("/api/settings", authorization))).status).toBe(200);
+    for (const path of ["/api/settings", "/api/test-profiles", "/api/candidates/id/resume", "/api/auth/logout"]) {
+      expect((await proxy(request(path, {}, "POST"))).status).toBe(401);
+      expect((await proxy(request(path, authorization, "POST"))).status).toBe(200);
+    }
   });
 
-  it("keeps the landing, login, auth endpoints, assets, and webhook public", async () => {
+  it("keeps the landing, login, assets, and webhook public", async () => {
     vi.stubEnv("DASHBOARD_PASSWORD", undefined);
-    for (const path of ["/", "/login", "/api/auth/login", "/api/auth/logout", "/demo/placeholder.wav", "/_next/static/file.js", "/api/webhooks/callkaro"]) {
+    for (const path of ["/", "/login", "/api/auth/login", "/demo/placeholder.wav", "/_next/static/file.js", "/api/webhooks/callkaro"]) {
       expect((await proxy(request(path))).status).toBe(200);
     }
     expect((await proxy(request("/api/webhooks/callkaro-other"))).status).toBe(503);
