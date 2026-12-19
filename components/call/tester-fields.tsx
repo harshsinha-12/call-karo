@@ -46,7 +46,7 @@ export function TesterFields({ form, settings, disabled, showName = true, showRe
             <button type="button" className="cursor-pointer underline" onClick={form.useDefault} disabled={disabled}>Use default</button>
           )}
         </p>
-        <p className="t-small mt-1 text-ink-3">{settings ? limitsCopy(settings.testCallCountryCodes) : "Loading limits."}</p>
+        {settings && limitsCopy(settings.testCallCountryCodes) && <p className="t-small mt-1 text-ink-3">{limitsCopy(settings.testCallCountryCodes)}</p>}
       </div>
       {showName && (
         <div>

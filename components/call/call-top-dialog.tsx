@@ -107,7 +107,7 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
         <div className="mt-4">
           <TesterFields form={form} settings={settings} showName={false} showResume={false} idPrefix="top" disabled={busy || !!batch} />
           <p className="t-small mt-2 text-ink-3">
-            {settings?.flags.demo ? "Simulated in demo mode. " : ""}Applicant details are not sent. Placing {top.length} test {top.length === 1 ? "call" : "calls"} uses {top.length} of the daily test calls for this number.
+            {settings?.flags.demo ? "Simulated in demo mode. " : ""}Applicant details are not sent.
           </p>
         </div>
       )}

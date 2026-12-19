@@ -11,16 +11,12 @@ export function normalizePhone(input: string): string {
 }
 export const looksE164 = (input: string): boolean => E164.test(normalizePhone(input));
 
-/** Documented server limit: three attempts per destination in 24 hours. */
-export const PER_NUMBER_PER_DAY = 3;
-
 const COUNTRY_NAMES: Record<string, string> = { "+91": "India", "+1": "US and Canada", "+44": "UK", "+61": "Australia", "+65": "Singapore", "+971": "UAE" };
 
-/** One-line summary of what is allowed, for example "India (+91) numbers only. Up to 3 test calls per number per day." */
-export function limitsCopy(codes: readonly string[] | undefined, perNumber = PER_NUMBER_PER_DAY): string {
+/** One-line summary of what is allowed, for example "India (+91) numbers only." Empty when no restriction is known. */
+export function limitsCopy(codes: readonly string[] | undefined): string {
   const names = (codes ?? []).map((c) => (COUNTRY_NAMES[c] ? `${COUNTRY_NAMES[c]} (${c})` : c));
-  const where = names.length === 0 ? "" : names.length === 1 ? `${names[0]} numbers only.` : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} numbers only.`;
-  return [where, `Up to ${perNumber} test ${perNumber === 1 ? "call" : "calls"} per number per day.`].filter(Boolean).join(" ");
+  return names.length === 0 ? "" : names.length === 1 ? `${names[0]} numbers only.` : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} numbers only.`;
 }
 
 /** True when the number starts with one of the allowed dial codes. No list means no restriction is known. */
@@ -33,7 +29,6 @@ export function countryAllowed(phone: string, codes: readonly string[] | undefin
 const TEST_CALL_ERRORS: Record<string, string> = {
   test_country_not_allowed: "Test calls are not available for this country code. Use a number from an allowed country.",
   invalid_test_phone: "This number cannot receive test calls. Check it and use a standard mobile number.",
-  test_destination_limit: "This number has had 3 test calls in the last 24 hours. Try again later, or use another number you own.",
   test_daily_limit: "The daily limit for test calls across all numbers has been reached. Try again tomorrow.",
   test_destination_conflict: "This number belongs to a live applicant. Test calls cannot ring a real applicant. Use your own number.",
   test_consent_required: "Confirm that this is your number and that you agree to the recorded call.",

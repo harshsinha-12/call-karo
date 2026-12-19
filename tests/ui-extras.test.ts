@@ -45,9 +45,9 @@ describe("phone helpers", () => {
     expect(countryAllowed("+14155550100", undefined)).toBe(true);
   });
   it("describes limits", () => {
-    expect(limitsCopy(["+91"])).toBe("India (+91) numbers only. Up to 3 test calls per number per day.");
-    expect(limitsCopy(["+91", "+44", "+999"])).toBe("India (+91), UK (+44) and +999 numbers only. Up to 3 test calls per number per day.");
-    expect(limitsCopy(undefined)).toBe("Up to 3 test calls per number per day.");
+    expect(limitsCopy(["+91"])).toBe("India (+91) numbers only.");
+    expect(limitsCopy(["+91", "+44", "+999"])).toBe("India (+91), UK (+44) and +999 numbers only.");
+    expect(limitsCopy(undefined)).toBe("");
   });
 });
 
@@ -55,7 +55,6 @@ describe("testCallErrorMessage", () => {
   it("maps every known code to specific copy", () => {
     expect(testCallErrorMessage({ code: "test_country_not_allowed" })).toMatch(/country/);
     expect(testCallErrorMessage({ code: "invalid_test_phone" })).toMatch(/cannot receive/);
-    expect(testCallErrorMessage({ code: "test_destination_limit", status: 429 })).toMatch(/this number/i);
     expect(testCallErrorMessage({ code: "test_destination_changed" })).toMatch(/new profile/);
     expect(testCallErrorMessage({ code: "test_call_unconfigured" })).toMatch(/own number/);
     expect(testCallErrorMessage({ code: "test_daily_limit", status: 429 })).toMatch(/across all numbers/);
