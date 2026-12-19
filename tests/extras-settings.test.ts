@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.stubEnv("ENRICHMENT_ENABLED", "true");
   vi.stubEnv("TEST_PHONE_NUMBER", "+919876543210");
   vi.stubEnv("TEST_CALL_COUNTRY_CODES", undefined);
+  vi.stubEnv("RESUME_MAX_BYTES", undefined);
   vi.mocked(repository).mockReturnValue(new MemoryRepository());
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -24,7 +25,7 @@ afterEach(() => vi.unstubAllEnvs());
 it("uses the environment default only until the dashboard saves an override", async () => {
   expect(await (await GET()).json()).toMatchObject({
     flags: { enrichment: true }, enrichmentAvailable: true, testPhoneMasked: "•••• 3210",
-    testCallCountryCodes: ["+91"],
+    testCallCountryCodes: ["+91"], resumeMaxBytes: 4194304,
   });
   expect(await (await patch(false)).json()).toMatchObject({ flags: { enrichment: false } });
   const response = await enrich(new Request("http://localhost"), { params: Promise.resolve({ id: demoCandidates[0].id }) });
@@ -34,6 +35,18 @@ it("uses the environment default only until the dashboard saves an override", as
   vi.stubEnv("ENRICHMENT_ENABLED", "false");
   expect(await (await patch(true)).json()).toMatchObject({ flags: { enrichment: true } });
   expect(await (await GET()).json()).toMatchObject({ flags: { enrichment: true } });
+});
+
+it.each([
+  ["1048576", 1048576],
+  ["5242880", 5242880],
+  ["9000000", 5242880],
+  ["0", 4194304],
+  ["invalid", 4194304],
+])("exposes the effective resume limit for RESUME_MAX_BYTES=%s", async (configured, effective) => {
+  vi.stubEnv("RESUME_MAX_BYTES", configured);
+  expect(await (await GET()).json()).toMatchObject({ resumeMaxBytes: effective });
+  expect(await (await patch(true)).json()).toMatchObject({ resumeMaxBytes: effective });
 });
 
 it("keeps the saved preference while disabling enrichment without a Monid key or in demo", async () => {
