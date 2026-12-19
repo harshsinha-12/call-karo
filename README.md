@@ -1,22 +1,123 @@
-# HireRight SDE Screener backend
+# HireRight SDE Screener
 
-Next.js App Router API for the HireRight Tech screening dashboard. The placeholder page identifies the app. Frontend code can import the shared Zod schemas and TypeScript types from [lib/contract.ts](lib/contract.ts).
+A voice AI first-round screen for an SDE role. HR adds an applicant, an AI interviewer (Riya, on [CallKaro](https://docs.callkaro.ai)) phones them in English or Hindi, and the dashboard turns the call into a report: transcript, recording, scores, evidence and a recommendation.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  HR[HR dashboard] --> Gate[Dashboard passcode]
-  Gate --> API[Next.js API]
-  API --> Repo{Repository}
-  Repo -->|Demo| Memory[Fake applicants in memory]
-  Repo -->|Production| DB[(Supabase Postgres)]
-  API -->|Outbound test or confirmed live call| CK[CallKaro]
-  CK -->|Authenticated call_ended| Hook[Webhook route]
-  Hook --> Repo
-  Hook -->|After acknowledgement, when enabled| Judge[OpenAI judge]
-  Judge --> Repo
-  API -->|Applicant GitHub URL, when enabled| Monid[Monid REST]
-  Monid --> API
+  HR([HR]) --> UI[Next.js dashboard]
+  UI --> Gate[Passcode gate]
+  Gate --> API[API routes]
+  API -->|outbound call + metadata| CK[CallKaro agent]
+  CK <-->|phone call| A([Applicant])
+  CK -->|call ended webhook| Hook[Webhook route]
+  API <--> DB[(Supabase Postgres)]
+  Hook --> DB
+  Hook -.after the response.-> Judge[OpenAI judge]
+  Judge --> DB
+  API -->|resume text| OAI[OpenAI summary]
+  API -.optional.-> Monid[Monid enrichment]
 ```
+
+In demo mode an in-memory repository with fake applicants replaces Supabase, and calls are simulated.
+
+## One call, end to end
+
+```mermaid
+sequenceDiagram
+  actor HR
+  participant D as Dashboard
+  participant API as Next.js API
+  participant DB as Supabase
+  participant CK as CallKaro
+  participant J as LLM judge
+  HR->>D: Place call
+  D->>API: POST /api/candidates/{id}/call
+  API->>DB: Reserve call (rate limits, idempotency)
+  API->>CK: Outbound call with metadata
+  CK-->>API: Call SID
+  API->>DB: Mark queued
+  Note over CK: Riya interviews, then CallKaro extracts 21 variables
+  CK->>API: call_ended webhook + secret header
+  API->>DB: Store transcript, recording URL, variables
+  API-->>CK: 200
+  API->>J: Transcript (when JUDGE_ENABLED)
+  J-->>API: Scores, evidence, recommendation
+  API->>DB: Save judgment, flag disagreement
+  D->>API: Fetch report
+  API->>DB: Read
+  API-->>D: Report
+```
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| App | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4 |
+| Contracts | Zod schemas in [lib/contract.ts](lib/contract.ts) |
+| Data | Supabase Postgres via PostgREST, SQL migrations, RPCs for atomic steps |
+| Voice | CallKaro outbound agent |
+| LLM | OpenAI Responses API with strict structured output |
+| Extras | `unpdf` for resumes, Monid for optional enrichment |
+| Tests and hosting | Vitest (PGlite for migrations), Vercel |
+
+## Features
+
+- Ranked candidate table with filters, search, sort and **Call top 3**
+- Report with summary, recording player and download, evidence, scores and confirmed details
+- Second-opinion LLM judge that flags disagreement with CallKaro's scores for HR review
+- Consent-based test calls, kept out of screening rankings
+- Resume-aware questions
+- Optional GitHub / LinkedIn enrichment with a deterministic call priority
+
+## Resume pipeline
+
+```mermaid
+flowchart LR
+  PDF[Text PDF] --> X[Extract text] --> S[OpenAI structured summary] --> DB[(Text + summary)]
+  DB --> M["resume_summary + resume_probes"] --> CK[Call metadata]
+```
+
+The PDF itself is discarded. Details in [Resumes and interview questions](#resumes-and-interview-questions).
+
+## Data model in brief
+
+```mermaid
+erDiagram
+  candidates |o--o{ calls : has
+  candidates ||--o| enrichments : has
+  candidates ||--o| candidate_resumes : has
+```
+
+`calls` holds status, mode (live or test), transcript, recording URL, raw webhook, extracted variables and the judgment. Smaller tables track rate limits, cooldowns, daily budgets and settings. See [supabase/migrations](supabase/migrations).
+
+## Safety controls
+
+| Control | Behaviour |
+| --- | --- |
+| Dashboard passcode | Protects dashboard and API, with a login rate limit |
+| Webhook secret | `X-CallKaro-Webhook-Secret` must match, else 401 |
+| Live calls | Need `ALLOW_LIVE_CALLS=true` and explicit confirmation |
+| Test calls | Require consent, carry no applicant details unless it is a test profile's own |
+| Daily cap | `TEST_CALL_DAILY_CAP`, default 30 test calls per UTC day |
+| Countries | `TEST_CALL_COUNTRY_CODES` restricts test numbers, default `+91` |
+| Recording download | Server fetches only over HTTPS from CallKaro's recording host |
+| Open mode | `DASHBOARD_AUTH_DISABLED=true` removes the passcode for everyone. Live calls are refused, and test calls to saved applicant numbers are blocked |
+
+## CallKaro platform changes
+
+Transcriber moved to Sarvam with language auto-detect, turn-taking retuned so applicants are not cut off, Hindi switching enabled, 21 post-call variables and a signed-by-secret webhook. Full settings, prompt and lessons: **[docs/CALLKARO_AGENT.md](docs/CALLKARO_AGENT.md)**.
+
+## Known limits
+
+- The bilingual language rule in the prompt is not yet verified on a call.
+- CallKaro refuses API calls to unverified numbers until account compliance is verified.
+- One shared passcode. No per-user accounts or roles.
+- Resumes must be text-based PDFs.
+- An ambiguous dial result stays `pending`; check CallKaro history before retrying.
+- Per-question agent scores are not available, only the judge's.
+- Demo data resets when the server restarts.
 
 ## Run locally
 
@@ -63,7 +164,7 @@ npm run dev                  # http://localhost:3000 (landing), /login, /dashboa
 | `/dashboard/calls` | Every call, newest first |
 | `/dashboard/settings` | Agent name, feature flags, Monid enrichment switch, masked test phone, webhook URL |
 
-Judge columns and Re-run judge use `JUDGE_ENABLED`. The priority card uses the effective enrichment setting. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. In demo mode the seed has no judge, priority or recordings, so those parts stay hidden. The screenshots below come from the demo seed with `JUDGE_ENABLED=true DASHBOARD_PASSWORD=<any>`.
+Judge columns and Re-run judge use `JUDGE_ENABLED`. The priority card uses the effective enrichment setting. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. The demo seed includes sample judge results and a placeholder recording. The screenshots below come from the demo seed with `JUDGE_ENABLED=true DASHBOARD_PASSWORD=<any>`.
 
 | Landing | Sign in |
 | --- | --- |
@@ -94,6 +195,7 @@ For the full step-by-step checklist (Supabase, env profiles, Vercel, CallKaro we
 | `SUPABASE_URL` | Empty | Supabase project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Empty | Server-only Supabase secret key or legacy service-role JWT. |
 | `DASHBOARD_PASSWORD` | Empty | Shared dashboard passcode. Required for protected dashboard and API routes, including demo. |
+| `DASHBOARD_AUTH_DISABLED` | `false` | Exactly `true` opens the dashboard and APIs to anyone and forces live calls off. |
 | `TRUST_PROXY` | `false` | Outside Vercel, `true` permits a trusted reverse proxy to supply one client IP via `X-Forwarded-For`. |
 | `DASHBOARD_TRUSTED_CLIENT_IP_HEADER` | Empty | Outside Vercel, the name of a trusted proxy header carrying one client IP. |
 | `CALLKARO_API_KEY` | Empty | Server-only CallKaro API key for outbound calls. |
