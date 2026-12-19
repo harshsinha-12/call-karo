@@ -8,6 +8,8 @@ type State = {
   settings: SettingsResponse | null;
   settingsFailed: boolean;
   retrySettings: () => void;
+  /** Replaces the cached settings, for example with the response of a PATCH. */
+  applySettings: (s: SettingsResponse) => void;
   candidates: Candidate[] | null;
   error: string | null;
   refresh: () => Promise<void>;
@@ -69,6 +71,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
   }, [refresh]);
 
-  const value = useMemo(() => ({ settings, settingsFailed, retrySettings, candidates, error, refresh }), [settings, settingsFailed, retrySettings, candidates, error, refresh]);
+  const value = useMemo(() => ({ settings, settingsFailed, retrySettings, applySettings: setSettings, candidates, error, refresh }), [settings, settingsFailed, retrySettings, candidates, error, refresh]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

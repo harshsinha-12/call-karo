@@ -1,4 +1,6 @@
-export const RESUME_MAX_BYTES = 5 * 1024 * 1024;
+import { resumeMaxBytes } from "@/lib/contract";
+
+export const RESUME_MAX_BYTES = resumeMaxBytes;
 export const RESUME_PRIVACY = "Resume text is summarised by OpenAI and a short summary is shared with the voice agent for the call.";
 
 type FileLike = { name: string; size: number; type: string };
@@ -14,12 +16,11 @@ export function validateResumeFile(file: FileLike): string | null {
 
 const RESUME_ERRORS: Record<string, string> = {
   no_extractable_text: "No text could be read from this PDF. It may be a scan or an image. Upload a text-based PDF.",
+  invalid_pdf: "This file could not be read as a PDF. Try exporting it again.",
+  invalid_resume_upload: "Upload one PDF file.",
+  resume_too_large: "This PDF is over 5 MB. Upload a smaller file.",
   resume_unconfigured: "Resume parsing is not set up on this deployment.",
-  file_too_large: "This PDF is over 5 MB. Upload a smaller file.",
-  payload_too_large: "This PDF is over 5 MB. Upload a smaller file.",
-  unsupported_media_type: "Only PDF files are supported.",
-  invalid_file: "Only PDF files are supported.",
-  rate_limited: "Too many uploads. Try again in a minute.",
+  resume_failed: "The resume could not be summarised right now. Try again in a moment.",
   network: "Could not reach the server. Check your connection and try again.",
 };
 
