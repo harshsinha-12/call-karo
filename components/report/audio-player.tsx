@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { Download, Pause, Play } from "lucide-react";
 import { clock } from "@/lib/ui/format";
 import { cn } from "@/components/ui/cn";
 
@@ -17,13 +17,13 @@ function bars(seed: string) {
   });
 }
 
-export function AudioPlayer({ src, seed, fallbackDuration }: { src: string | null; seed: string; fallbackDuration: number | null }) {
+export function AudioPlayer({ src, callId, fallbackDuration }: { src: string | null; callId: string; fallbackDuration: number | null }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(fallbackDuration ?? 0);
   const [failed, setFailed] = useState(false);
-  const heights = useMemo(() => bars(seed), [seed]);
+  const heights = useMemo(() => bars(callId), [callId]);
   const progress = length ? time / length : 0;
 
   if (!src) {
@@ -47,26 +47,32 @@ export function AudioPlayer({ src, seed, fallbackDuration }: { src: string | nul
   }
 
   return (
-    <div className="flex items-center gap-4">
-      <audio ref={audio} src={src} preload="metadata"
-        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(e.currentTarget.duration)}
-        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
-        onError={() => setFailed(true)} />
-      <button type="button" onClick={toggle} aria-label={playing ? "Pause recording" : "Play recording"} disabled={failed}
-        className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-primary text-on-primary transition-colors hover:bg-[#2a2a2a] disabled:cursor-not-allowed disabled:opacity-40">
-        {playing ? <Pause className="size-4" fill="currentColor" /> : <Play className="size-4 translate-x-px" fill="currentColor" />}
-      </button>
-      <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(time)}
-        aria-valuetext={`${clock(time)} of ${clock(length)}`} onKeyDown={key}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); seek((e.clientX - r.left) / r.width); }}
-        className="flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-px sm:gap-[3px]">
-        {heights.map((h, i) => (
-          <span key={i} style={{ height: h }} className={cn("w-[3px] flex-1 rounded-full", i / BARS < progress ? "bg-ink" : "bg-line-strong")} />
-        ))}
+    <div>
+      <div className="flex items-center gap-4">
+        <audio ref={audio} src={src} preload="metadata"
+          onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(e.currentTarget.duration)}
+          onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+          onError={() => setFailed(true)} />
+        <button type="button" onClick={toggle} aria-label={playing ? "Pause recording" : "Play recording"} disabled={failed}
+          className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-primary text-on-primary transition-colors hover:bg-[#2a2a2a] disabled:cursor-not-allowed disabled:opacity-40">
+          {playing ? <Pause className="size-4" fill="currentColor" /> : <Play className="size-4 translate-x-px" fill="currentColor" />}
+        </button>
+        <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(time)}
+          aria-valuetext={`${clock(time)} of ${clock(length)}`} onKeyDown={key}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); seek((e.clientX - r.left) / r.width); }}
+          className="flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-px sm:gap-[3px]">
+          {heights.map((h, i) => (
+            <span key={i} style={{ height: h }} className={cn("w-[3px] flex-1 rounded-full", i / BARS < progress ? "bg-ink" : "bg-line-strong")} />
+          ))}
+        </div>
+        <div className="t-mono w-[44px] shrink-0 text-right tabular-nums text-ink">{clock(time)}</div>
+        {failed && <span className="t-small text-bad">Could not load audio.</span>}
       </div>
-      <div className="t-mono w-[44px] shrink-0 text-right tabular-nums text-ink">{clock(time)}</div>
-      {failed && <span className="t-small text-bad">Could not load audio.</span>}
+    <a href={`/api/calls/${callId}/recording`}
+      className="t-small-m mt-3 inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 py-1.5 text-ink hover:bg-sunken">
+      <Download className="size-3.5" aria-hidden /> Download recording
+    </a>
     </div>
   );
 }

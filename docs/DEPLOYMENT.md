@@ -430,6 +430,7 @@ The repo cannot answer these. Run a short throwaway call first.
 ### 5.3 Getting the recordings
 
 - [ ] **[OWNER]** Primary source: CallKaro dashboard call history for the agent (download the audio there).
+- [ ] In the dashboard: open the candidate report and click **Download recording** under the player. The file is named with the candidate, date and test/live.
 - [ ] Backup: `calls."recordingUrl"` in Supabase, also played in the dashboard report (`/dashboard/candidates/<id>`). **[CODE]** It is the URL CallKaro sent; whether it expires is not verified, so download both files right after the calls.
 
 ### 5.4 Submission email
