@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { candidateInputSchema, type Candidate } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { buildPatch } from "@/lib/ui/batch";
+import { onlyWhileMounted } from "@/lib/ui/guard";
 import { resumeErrorMessage } from "@/lib/ui/resume";
 import { PrivacyLine, ResumeDropzone, StagedResume } from "@/components/resume/resume-parts";
 import { useData } from "@/components/data-provider";
@@ -46,10 +47,14 @@ function Form({ onClose, candidate, onBusy }: { onClose: () => void; candidate: 
   const [formError, setFormError] = useState<string | null>(null);
   const [resume, setResume] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
+  // Only the form instance that started a save may close the dialog when it finishes.
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { onBusy(busy); return () => onBusy(false); }, [busy, onBusy]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const closeIfCurrent = onlyWhileMounted(() => mounted.current, onClose);
     const raw = Object.fromEntries(FIELDS.map(({ key }) => [key, values[key]?.trim() || undefined]));
     const parsed = candidateInputSchema.safeParse({
       ...raw, graduation_year: raw.graduation_year ? Number(raw.graduation_year) : undefined,
@@ -67,7 +72,7 @@ function Form({ onClose, candidate, onBusy }: { onClose: () => void; candidate: 
       let saved;
       if (candidate) {
         const patch = buildPatch(candidate, values, parsed.data);
-        if (!Object.keys(patch).length) { onClose(); return; }
+        if (!Object.keys(patch).length) { closeIfCurrent(); return; }
         saved = await api.updateCandidate(candidate.id, patch);
       } else {
         saved = await api.createCandidate(parsed.data);
@@ -78,14 +83,14 @@ function Form({ onClose, candidate, onBusy }: { onClose: () => void; candidate: 
           catch (err) {
             await refresh();
             toast("error", `${saved.name ?? "Applicant"} added, but the resume failed: ${err instanceof ApiError ? resumeErrorMessage(err.code, err.message) : "upload failed."} Add it from the report page.`);
-            onClose();
+            closeIfCurrent();
             return;
           } finally { setParsing(false); }
         }
       }
       await refresh();
       toast("success", `${saved.name ?? "Applicant"} ${candidate ? "updated" : "added"}.`);
-      onClose();
+      closeIfCurrent();
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Could not save the applicant.");
     } finally {
