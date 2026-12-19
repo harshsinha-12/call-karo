@@ -26,6 +26,8 @@ Consent must be literally true (400 `test_consent_required` for omitted or false
 
 Errors include 400 `invalid_resume_upload`, 413 `resume_too_large`, 422 `invalid_pdf` or `no_extractable_text`, 503 `resume_unconfigured`, and 502 `resume_failed`. An unknown ID returns 404 `not_found`.
 
+Vercel's default request limit is 4.5 MB including multipart overhead. See the [deployment requirements for the full 5 MiB limit](../README.md#resumes-and-interview-questions).
+
 ## Judge reruns
 
 `POST /api/calls/{id}/judge` retains dashboard authentication and a one-minute per-call cooldown (429 `judge_cooldown`). The daily cap has been removed.
