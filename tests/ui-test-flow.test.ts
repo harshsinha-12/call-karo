@@ -108,4 +108,36 @@ describe("runTestCall", () => {
     expect(s.deps.createProfile).toHaveBeenCalledTimes(2);
     expect(vi.mocked(s.deps.createProfile).mock.calls[1][0]).toEqual({});
   });
+
+  describe("uncertain dial outcome", () => {
+    const lost = Object.assign(new Error("network"), { status: 0 });
+    const go = (s: ReturnType<typeof setup>, name?: string) =>
+      runTestCall(s.deps, s.state, { fields: { consent: true, phone: "+919876543210", ...(name ? { name } : {}) }, resume: null, dialKey: "k" }, { cancelled: () => false });
+
+    it("pins the profile and fields so a corrected name cannot create a second call", async () => {
+      const s = setup({ placeCall: vi.fn().mockRejectedValueOnce(lost).mockResolvedValue(placed) });
+      await expect(go(s, "Asha")).rejects.toBe(lost);
+      await go(s, "Asha K");
+      expect(s.deps.createProfile).toHaveBeenCalledTimes(1);
+      const calls = vi.mocked(s.deps.placeCall).mock.calls;
+      expect(calls[1][0]).toBe("p1");
+      expect(calls[1][1]).toMatchObject({ name: "Asha" });
+      expect(calls[1][2]).toBe("k");
+      expect(s.state.pinned).toBeNull();
+    });
+    it("allows name corrections after a definite rejection", async () => {
+      const s = setup({ placeCall: vi.fn().mockRejectedValueOnce(Object.assign(new Error("limit"), { status: 429 })).mockResolvedValue(placed) });
+      await expect(go(s, "Asha")).rejects.toThrow("limit");
+      expect(s.state.pinned).toBeFalsy();
+      await go(s, "Asha K");
+      expect(s.deps.createProfile).toHaveBeenCalledTimes(2);
+    });
+    it("stays pinned through repeated uncertain failures", async () => {
+      const s = setup({ placeCall: vi.fn().mockRejectedValue(Object.assign(new Error("x"), { status: 503 })) });
+      await expect(go(s)).rejects.toThrow();
+      await expect(go(s, "Other")).rejects.toThrow();
+      expect(s.state.pinned).toBeTruthy();
+      expect(s.deps.createProfile).toHaveBeenCalledTimes(1);
+    });
+  });
 });

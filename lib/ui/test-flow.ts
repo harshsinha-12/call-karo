@@ -1,4 +1,5 @@
 import type { CallResponse } from "@/lib/contract";
+import { keepKeyAfter } from "@/lib/ui/batch";
 import type { TestFields } from "@/lib/ui/test-call";
 
 export type TestFlowDeps = {
@@ -9,7 +10,9 @@ export type TestFlowDeps = {
 };
 /** Survives retries inside one open dialog. */
 /** `dirty` means an upload failed with an unknown outcome, so the profile may hold a resume the form no longer has. */
-export type TestFlowState = { profile: { key: string; id: string } | null; uploaded: File | null; dirty?: boolean };
+export type TestFlowState = { profile: { key: string; id: string } | null; uploaded: File | null; dirty?: boolean;
+  /** Set when a dial ended with an unknown outcome. Retries reuse this profile and these fields until the outcome is known. */
+  pinned?: { id: string; fields: TestFields } | null };
 export type TestFlowResult =
   | { kind: "placed"; reportId: string; res: CallResponse }
   | { kind: "cancelled" }
@@ -26,6 +29,19 @@ export async function runTestCall(
   input: { fields: TestFields; resume: File | null; dialKey: string },
   hooks: { cancelled: () => boolean; step?: (s: "profile" | "resume" | "call") => void },
 ): Promise<TestFlowResult> {
+  if (state.pinned) {
+    // The earlier dial may have gone through. Redial exactly the same thing with the same key, never a changed profile or name.
+    const { id, fields } = state.pinned;
+    hooks.step?.("call");
+    try {
+      const res = await deps.placeCall(id, { mode: "test", ...fields }, input.dialKey);
+      state.pinned = null;
+      return { kind: "placed", reportId: id, res };
+    } catch (error) {
+      if (!keepKeyAfter(error)) state.pinned = null;
+      throw error;
+    }
+  }
   const { fields } = input;
   // Name is part of the key: the server falls back to a stored name when the form omits it, so an edited name needs a fresh profile.
   const key = `${fields.phone ?? "default"}|${fields.name ?? ""}`;
@@ -57,6 +73,11 @@ export async function runTestCall(
     if (hooks.cancelled()) return { kind: "cancelled" };
   }
   hooks.step?.("call");
-  const res = await deps.placeCall(id, { mode: "test", ...fields }, input.dialKey);
-  return { kind: "placed", reportId: id, res };
+  try {
+    const res = await deps.placeCall(id, { mode: "test", ...fields }, input.dialKey);
+    return { kind: "placed", reportId: id, res };
+  } catch (error) {
+    if (keepKeyAfter(error)) state.pinned = { id, fields };
+    throw error;
+  }
 }
