@@ -4,7 +4,7 @@ import type { Candidate } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { PHONE_CHANGED, runBatch, type BatchResult } from "@/lib/ui/batch";
 import { batchSignature, isToCall } from "@/lib/ui/candidates";
-import { sub } from "@/lib/ui/format";
+import { plural, sub } from "@/lib/ui/format";
 import { testCallErrorMessage } from "@/lib/ui/test-call";
 import { useData } from "@/components/data-provider";
 import { Avatar } from "@/components/ui/avatar";
@@ -150,7 +150,7 @@ function Body({ onClose, onRunning }: { onClose: () => void; onRunning: (v: bool
         {stopped && <Button variant="primary" onClick={reset}>Review and retry</Button>}
         {!done && !stopped && (
           <Button variant="primary" onClick={run} loading={busy} disabled={(live && (!confirm || listChanged)) || (!live && !form.ready) || (live && !liveAllowed)}>
-            {live ? `Place ${top.length} live calls` : `Place ${top.length} test calls`}
+            {`Place ${plural(top.length, live ? "live call" : "test call")}`}
           </Button>
         )}
       </div>

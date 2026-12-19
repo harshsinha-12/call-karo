@@ -60,7 +60,7 @@ export function AudioPlayer({ src, seed, fallbackDuration }: { src: string | nul
       <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(time)}
         aria-valuetext={`${clock(time)} of ${clock(length)}`} onKeyDown={key}
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); seek((e.clientX - r.left) / r.width); }}
-        className="flex h-10 flex-1 cursor-pointer items-center gap-[3px]">
+        className="flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-px sm:gap-[3px]">
         {heights.map((h, i) => (
           <span key={i} style={{ height: h }} className={cn("w-[3px] flex-1 rounded-full", i / BARS < progress ? "bg-ink" : "bg-line-strong")} />
         ))}

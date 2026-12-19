@@ -23,10 +23,35 @@ export type OutboundReservation = z.infer<typeof outboundReservationSchema>;
 export type OutboundDialTarget = { expectedPhone: string; testNumber: string | null; testDailyCap?: number; consent?: true };
 
 export class CallKaroError extends HttpError {
-  constructor(readonly rejected: boolean) {
-    super(502, "callkaro_error", rejected ? "CallKaro rejected the request."
-      : "CallKaro did not confirm the request. Check call history before retrying.");
+  constructor(readonly rejected: boolean, reason?: string | null) {
+    super(502, "callkaro_error", !rejected ? "CallKaro did not confirm the request. Check call history before retrying."
+      : reason ? `CallKaro rejected the request: ${reason}` : "CallKaro rejected the request.");
   }
+}
+
+const rejectionSchema = z.object({
+  message: z.unknown(), detail: z.unknown(), error: z.unknown(),
+}).partial();
+
+/**
+ * CallKaro's own short explanation for a refusal, safe to show in the dashboard, or null.
+ * Only a short plain sentence gets through. Anything that could carry a key, a number, an address,
+ * a link or a raw payload is dropped whole rather than partly redacted.
+ */
+export function rejectionReason(body: unknown, secrets: readonly string[] = []): string | null {
+  const parsed = rejectionSchema.safeParse(body);
+  if (!parsed.success) return null;
+  const { message, detail, error } = parsed.data;
+  const nested = z.object({ message: z.string() }).safeParse(error);
+  const found = [message, detail, error, nested.success ? nested.data.message : null]
+    .find((value): value is string => typeof value === "string" && value.trim() !== "");
+  if (!found) return null;
+  const text = found.replace(/\s+/g, " ").trim();
+  if (text.length > 120 || !/^[A-Za-z0-9 .,:;!?'()&/+-]+$/.test(text)) return null;
+  // Links, long digit runs (phone numbers) and long mixed tokens (keys, ids).
+  if (/:\/\/|www\.|(?:\d[ ()+.-]*){7,}|(?=[A-Za-z0-9+/-]*\d)[A-Za-z0-9+/-]{16,}|[A-Za-z0-9+/]{32,}/.test(text)) return null;
+  if (secrets.some((secret) => secret && text.includes(secret))) return null;
+  return text;
 }
 
 export function callKaroConfig(env = process.env) {
@@ -54,11 +79,16 @@ export async function startOutboundCall(
     throw new CallKaroError(false);
   }
 
-  if (!response.ok) throw new CallKaroError(response.status >= 400 && response.status < 500 && response.status !== 408);
   const data: unknown = await response.json().catch(() => null);
+  const secrets = [config.apiKey, config.agentId];
+  if (!response.ok) {
+    const rejected = response.status >= 400 && response.status < 500 && response.status !== 408;
+    throw new CallKaroError(rejected, rejected ? rejectionReason(data, secrets) : null);
+  }
   const result = outboundResponse.safeParse(data);
   if (!result.success) {
-    throw new CallKaroError(z.object({ status: z.literal("error") }).safeParse(data).success);
+    const rejected = z.object({ status: z.literal("error") }).safeParse(data).success;
+    throw new CallKaroError(rejected, rejected ? rejectionReason(data, secrets) : null);
   }
   return result.data;
 }

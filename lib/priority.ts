@@ -1,4 +1,5 @@
 import type { Enrichment } from "./contract";
+import { plural } from "./ui/format";
 
 type Priority = { score: number; reasons: string[] };
 
@@ -10,7 +11,7 @@ export function computePriority(
   const followers = Math.min(20, Math.max(0, Math.trunc(profile.followers ?? 0)));
   const inputs = [
     { points: repos * 3, reason: `Public repositories: +${repos * 3} points (cap 60)` },
-    { points: followers, reason: `Public followers: +${followers} points (cap 20)` },
+    { points: followers, reason: `Public followers: +${plural(followers, "point")} (cap 20)` },
     { points: profile.has_bio ? 10 : 0, reason: "Public profile bio: +10 points" },
     { points: hasLocation ? 10 : 0, reason: "Public profile location present: +10 points" },
   ];

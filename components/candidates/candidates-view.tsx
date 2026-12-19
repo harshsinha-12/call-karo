@@ -13,6 +13,7 @@ import { AddApplicantDialog } from "./add-applicant-dialog";
 import { CallDialog } from "@/components/call/call-dialog";
 import { CallTopDialog } from "@/components/call/call-top-dialog";
 import { CandidateTable } from "./candidate-table";
+import { plural } from "@/lib/ui/format";
 
 export function CandidatesView() {
   const { candidates, settings, error, refresh } = useData();
@@ -52,7 +53,7 @@ export function CandidatesView() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="t-display-m">Candidates</h1>
-          <p className="t-body mt-1 text-ink-2">SDE role · Round 1 screening · {candidates ? `${all.length} applicants` : "Loading"}</p>
+          <p className="t-body mt-1 text-ink-2">SDE role · Round 1 screening · {candidates ? plural(all.length, "applicant") : "Loading"}</p>
         </div>
         <div className="flex gap-3">
           <Button variant="secondary" onClick={() => setAdding(true)}>Add applicant</Button>
@@ -62,8 +63,8 @@ export function CandidatesView() {
 
       <div className="mt-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
         {candidates ? (<>
-          <StatCard label="Applicants" value={all.length} note="in this round" />
-          <StatCard label="Interviewed" value={counts.interviewed} note={`${pct}% of applicants`} />
+          <StatCard label={all.length === 1 ? "Applicant" : "Applicants"} value={all.length} note="in this round" />
+          <StatCard label="Interviewed" value={counts.interviewed} note={`${pct}% of ${all.length === 1 ? "applicant" : "applicants"}`} />
           <StatCard label="Shortlisted" value={shortlisted} note="by the agent" />
           {judge
             ? <StatCard label="Needs review" value={counts.review} note="agent and judge differ" tone={counts.review ? "accent" : undefined} />
@@ -72,7 +73,7 @@ export function CandidatesView() {
       </div>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Filter candidates" className="flex items-center gap-1.5">
+        <div role="group" aria-label="Filter candidates" className="flex flex-wrap items-center gap-1.5">
           {filters.map(({ id, label }) => {
             const on = filter === id;
             return (
@@ -86,12 +87,12 @@ export function CandidatesView() {
             );
           })}
         </div>
-        <div className="flex gap-2">
-          <label className="relative block">
+        <div className="flex w-full gap-2 sm:w-auto">
+          <label className="relative block min-w-0 flex-1">
             <span className="sr-only">Search candidates</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or college"
-              className="t-body h-9 w-[240px] rounded-lg border border-line-strong bg-surface pl-9 pr-3 placeholder:text-ink-3 focus:border-ink focus:outline-none" />
+              className="t-body h-9 w-full sm:w-[240px] rounded-lg border border-line-strong bg-surface pl-9 pr-3 placeholder:text-ink-3 focus:border-ink focus:outline-none" />
           </label>
           <label className="relative block">
             <span className="sr-only">Sort by</span>
