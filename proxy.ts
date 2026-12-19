@@ -1,8 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { dashboardAccessError } from "@/lib/dashboard-auth";
+import { dashboardAuthDisabled } from "@/lib/env";
+import { safeNext } from "@/lib/ui/redirect";
 
 export async function proxy(request: NextRequest) {
-  const { pathname, origin, search } = request.nextUrl;
+  const { pathname, origin, search, searchParams } = request.nextUrl;
+  if (pathname === "/login" && dashboardAuthDisabled()) {
+    const next = safeNext(searchParams.get("next"), origin);
+    return NextResponse.redirect(new URL(next, request.url), { headers: { "Cache-Control": "no-store" } });
+  }
   const dashboard = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
   const protectedApi = pathname.startsWith("/api/")
     && pathname !== "/api/auth/login" && pathname !== "/api/webhooks/callkaro";
@@ -17,4 +23,4 @@ export async function proxy(request: NextRequest) {
   return error ?? NextResponse.next();
 }
 
-export const config = { matcher: ["/dashboard/:path*", "/api/:path*"] };
+export const config = { matcher: ["/login", "/dashboard/:path*", "/api/:path*"] };

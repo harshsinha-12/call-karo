@@ -1,6 +1,6 @@
 import { callRequestSchema, outboundIdempotencyKeySchema, type CallResponse } from "@/lib/contract";
 import { callKaroConfig, CallKaroError, startOutboundCall } from "@/lib/callkaro";
-import { featureFlags } from "@/lib/env";
+import { dashboardAuthDisabled, featureFlags } from "@/lib/env";
 import { handle, HttpError, json, readJson, requireId } from "@/lib/http";
 import { resumeMetadata } from "@/lib/resume-metadata";
 import { repository } from "@/lib/repository";
@@ -25,6 +25,11 @@ export function POST(request: Request, context: { params: Promise<{ id: string }
       throw new HttpError(403, "test_profile_only", "This profile is available for test calls only.");
     }
     const destination = mode === "test" ? testDestination(phone, flags.demo) : candidate.phone;
+    // With no passcode anyone can type a number, so never ring one saved on an applicant.
+    if (mode === "test" && destination && dashboardAuthDisabled()
+      && (await repo.listCandidates()).some((saved) => !saved.self_test && saved.phone === destination)) {
+      throw new HttpError(403, "applicant_number_forbidden", "Open access cannot call a saved applicant number.");
+    }
     const config = flags.demo ? null : callKaroConfig();
     const key = outboundIdempotencyKeySchema.nullable().parse(request.headers.get("Idempotency-Key"));
     const resume = config && (mode === "live" || candidate.self_test) ? await repo.getResume(id) : null;

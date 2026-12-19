@@ -1,4 +1,5 @@
 import { candidatePatchSchema, type CandidateDetail } from "@/lib/contract";
+import { dashboardAuthDisabled } from "@/lib/env";
 import { effectiveFlags } from "@/lib/settings";
 import { handle, HttpError, json, readJson, requireId } from "@/lib/http";
 import { currentSuggestions } from "@/lib/monid";
@@ -31,6 +32,9 @@ export function PATCH(request: Request, context: { params: Promise<{ id: string 
     const repo = repository();
     const candidate = await repo.getCandidate(id);
     if (candidate?.self_test) throw new HttpError(403, "test_profile_only", "Test profiles cannot be edited as applicants.");
+    if (dashboardAuthDisabled() && candidate && patch.phone !== undefined && patch.phone !== candidate.phone) {
+      throw new HttpError(403, "phone_locked", "Applicant phone numbers cannot be changed while open access is on.");
+    }
     if (!await repo.updateCandidate(id, patch)) throw new HttpError(404, "not_found", "Candidate not found.");
     return json(await candidateDetail(repo, id));
   });
