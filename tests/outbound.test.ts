@@ -13,7 +13,7 @@ const outbound = vi.fn<typeof fetch>();
 
 function submit(mode: "test" | "live", confirm?: boolean, key?: string) {
   const request = new Request(`http://localhost/api/candidates/${candidate.id}/call`, {
-    method: "POST", body: JSON.stringify({ mode, confirm }), headers: key ? { "Idempotency-Key": key } : {},
+    method: "POST", body: JSON.stringify({ mode, confirm, ...(mode === "test" ? { consent: true, name: "Tester" } : {}) }), headers: key ? { "Idempotency-Key": key } : {},
   });
   return POST(request, { params: Promise.resolve({ id: candidate.id }) });
 }
@@ -29,6 +29,8 @@ describe("outbound call safeguards", () => {
     vi.stubEnv("CALLKARO_API_KEY", "fixture-key");
     vi.stubEnv("CALLKARO_AGENT_ID", "fixture-agent");
     vi.stubEnv("TEST_PHONE_NUMBER", testPhone);
+    vi.stubEnv("TEST_CALL_COUNTRY_CODES", "+1");
+    vi.stubEnv("TEST_CALL_DAILY_CAP", undefined);
     outbound.mockReset();
     vi.stubGlobal("fetch", outbound);
     repo = new MemoryRepository();
@@ -40,7 +42,7 @@ describe("outbound call safeguards", () => {
     vi.useRealTimers();
   });
 
-  it("uses only the test number and sends sparse metadata with the documented API fields", async () => {
+  it("uses the default test number, stores consent, and sends tester-only metadata with the documented API fields", async () => {
     outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: "fixture-sid" }));
     const response = await submit("test");
     expect(response.status).toBe(200);
@@ -52,11 +54,12 @@ describe("outbound call safeguards", () => {
     expect(JSON.parse(String(init?.body))).toEqual({
       agent_id: "fixture-agent", to_number: testPhone,
       metadata: {
-        name: candidate.name, city: candidate.city, graduation_year: candidate.graduation_year,
+        name: "Tester", resume_summary: "No resume on file.", resume_probes: "none",
         app_call_id: result.callId, candidate_id: candidate.id,
       },
     });
-    expect(await repo.getCall(result.callId)).toMatchObject({ mode: "test", callkaro_call_sid: "fixture-sid" });
+    expect(await repo.getCall(result.callId)).toMatchObject({ mode: "test", callkaro_call_sid: "fixture-sid",
+      test_consent: true, test_consent_at: "2026-12-18T00:00:05.000Z" });
   });
 
   it("rejects missing, invalid, or applicant-matching test destinations before calling", async () => {

@@ -5,7 +5,7 @@ export async function proxy(request: NextRequest) {
   const { pathname, origin, search } = request.nextUrl;
   const dashboard = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
   const protectedApi = pathname.startsWith("/api/")
-    && !pathname.startsWith("/api/auth/") && pathname !== "/api/webhooks/callkaro";
+    && pathname !== "/api/auth/login" && pathname !== "/api/webhooks/callkaro";
   if (!dashboard && !protectedApi) return NextResponse.next();
 
   const error = await dashboardAccessError(request, origin);

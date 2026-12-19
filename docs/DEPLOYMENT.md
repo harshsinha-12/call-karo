@@ -28,7 +28,7 @@ flowchart LR
 - [ ] **[OWNER]** Create a Supabase project. Pick a region close to where you will run Vercel functions (Mumbai if you call India numbers). Postgres 15 or later is required (the views use `security_invoker`); new projects satisfy this.
 - [ ] **[OWNER]** Save the database password somewhere safe (needed by `supabase link`).
 
-### 1.2 Apply the 15 migrations, in this exact order
+### 1.2 Apply the migrations, in this exact order
 
 Every file is wrapped in `begin; ... commit;`, so a failed file rolls back cleanly. Do not skip or reorder: later files replace functions and views from earlier ones.
 
@@ -49,6 +49,10 @@ Every file is wrapped in `begin; ... commit;`, so a failed file rolls back clean
 | 13 | `20261218001300_dashboard_login_limits.sql` | Adds `dashboard_login_limits` and RPC `allow_dashboard_login` (2 args, shared login rate limit). |
 | 14 | `20261218001400_outbound_phone_check.sql` | Adds the 5-arg `begin_outbound_call` (phone-changed and test-destination checks). |
 | 15 | `20261218001500_login_address_fallback.sql` | Adds the 3-arg `allow_dashboard_login` (unknown-IP fallback bucket). |
+| 16 | `20261219100000_judge_cooldown.sql` | Retains the judge cooldown and removes daily enforcement. |
+| 17 | `20261219100100_app_settings.sql` | Stores the dashboard enrichment switch. |
+| 18 | `20261219100200_test_calls.sql` | Adds test profiles, consent and atomic test call quotas. |
+| 19 | `20261219100300_candidate_resumes.sql` | Stores extracted resume text and summaries. |
 
 **Preferred path: the Supabase GitHub integration. Fallback: `supabase db push` or the SQL editor.**
 
@@ -56,7 +60,7 @@ Every file is wrapped in `begin; ... commit;`, so a failed file rolls back clean
 
 - [ ] **[OWNER]** Pick exactly one path for the first apply:
   - **Path 1 (recommended): let the integration apply everything.** Do not run any migration by hand. Nothing in the production database may come from the SQL editor first.
-  - **Path 2 (fallback): apply by hand, then tell Supabase they are applied.** Apply all 15 with `supabase db push` or the SQL editor, then mark every version as applied (see "Marking versions applied" below) **before** relying on the integration. Otherwise it will try to re-run them.
+  - **Path 2 (fallback): apply by hand, then tell Supabase they are applied.** Apply the outstanding migrations with `supabase db push` or the SQL editor, then mark every version as applied (see "Marking versions applied" below) **before** relying on the integration. Otherwise it will try to re-run them.
 - **Why:** most files use plain `create` (not `if not exists`), so a re-run fails on "already exists". The Supabase docs say a history version with no matching file fails the step, and a failed migrate step stops the deploy.
 - **If the database already has some of these objects** (a half-applied manual run, or an earlier attempt): do not retry blindly. Check what is applied (queries in 1.3), check the failed run in the Supabase dashboard, then either mark the already-applied versions with `migration repair` or reset the empty project. A migration file is wrapped in `begin; ... commit;`, so a failed file leaves nothing partial, but earlier files in the same run may already be committed.
 
@@ -91,7 +95,7 @@ for v in 20261218000100 20261218000200 20261218000300 20261218000400 20261218000
          20261218001100 20261218001200 20261218001300 20261218001400 20261218001500; do
   supabase migration repair --status applied "$v"
 done
-supabase migration list   # local and remote columns must match for all 15
+supabase migration list   # local and remote columns must match for applied migrations
 ```
 
 The three Supabase pages I read do not mention `migration repair`; this is the CLI's documented history-repair command, so confirm with `supabase migration repair --help` on your CLI version.
@@ -100,7 +104,7 @@ The three Supabase pages I read do not mention `migration repair`; this is the C
 
 - [ ] Install the CLI (`brew install supabase/tap/supabase`) and log in: `supabase login`.
 - [ ] From the repo root: `supabase link --project-ref <project-ref>` (ref is in the project URL `https://<project-ref>.supabase.co`; enter the DB password when asked).
-- [ ] Preview: `supabase db push --dry-run`. It must list all 15 files in the order above.
+- [ ] Preview: `supabase db push --dry-run`. It must list the outstanding files in the order above.
 - [ ] Apply: `supabase db push`. This records versions in `supabase_migrations.schema_migrations`, so the integration will see them as applied.
 - [ ] Note: the repo has no `supabase/config.toml`. If the CLI complains about a missing project config, run `supabase init` once. That creates untracked files; do not commit them to this PR.
 
@@ -112,7 +116,7 @@ The three Supabase pages I read do not mention `migration repair`; this is the C
 
 ### 1.3 Verify (run in the SQL editor)
 
-- [ ] Migration history lists all 15 versions (`20261218000100` to `20261218001500`):
+- [ ] Migration history lists all versions through `20261219100300`:
 
 ```sql
 select version from supabase_migrations.schema_migrations order by 1;
@@ -181,18 +185,17 @@ where routine_schema = 'public' and grantee in ('anon', 'authenticated');
 | --- | --- | --- | --- | --- | --- |
 | `DEMO_MODE` | Yes, set explicitly | `true` (the `.env.example` value) forces the in-memory fake repo and simulated calls even with Supabase set | `false` in any real deploy | You choose | `false` |
 | `SUPABASE_URL` | Yes (persistent mode) | Missing silently switches the whole app to demo mode | none | Supabase > Settings > API | `https://abcd1234.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes (persistent mode) | Same silent demo fallback; also shared judge cap and login limit | none | Supabase > Settings > API | `eyJ...` or `sb_secret_...` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes (persistent mode) | Same silent demo fallback; also shared judge cooldown and login limit | none | Supabase > Settings > API | `eyJ...` or `sb_secret_...` |
 | `DASHBOARD_PASSWORD` | Yes | Dashboard pages and `/api/*` return 503 `dashboard_unconfigured`; login impossible | none | You choose; long and random | `correct-horse-battery-staple-92` |
 | `CALLKARO_API_KEY` | Yes for real calls | Outbound calls fail with 503 `callkaro_unconfigured` | none | app.callkaro.ai API settings | `ck_...` (opaque) |
 | `CALLKARO_AGENT_ID` | Yes for real calls | Same 503 | none | app.callkaro.ai agent page | opaque id |
 | `CALLKARO_WEBHOOK_SECRET` | Yes | Webhook returns 503 `webhook_unconfigured`; no call results are ever stored | none | You generate: `openssl rand -hex 32` | 64 hex chars |
-| `TEST_PHONE_NUMBER` | Yes for Test mode | With CallKaro configured, a Test call returns 503 `invalid_destination` | none | Your own phone | `+919876543210` |
+| `TEST_PHONE_NUMBER` | Optional | Fallback when a test call omits a phone | none | Your own phone | `+919876543210` |
 | `ALLOW_LIVE_CALLS` | Optional | Live tab stays locked (403 `live_call_forbidden`) | `false` | You choose | `false` |
 | `JUDGE_ENABLED` | Optional | No automatic judging; `POST /api/calls/[id]/judge` returns 404 `judge_disabled`; judge UI hidden | `false` when unset | You choose | `true` |
-| `JUDGE_DAILY_CAP` | Optional | Invalid value gives 503 `judge_limit_unconfigured`; `0` blocks all paid runs | `30` | You choose | `30` |
 | `OPENAI_API_KEY` | Needed if judge is on | Judge attempts fail with 503 `judge_unconfigured`, recorded in `calls.judge_error` | none | platform.openai.com | `sk-...` |
 | `OPENAI_JUDGE_MODEL` | Needed if judge is on | Same 503. No default in code | none | OpenAI model list; must support strict structured outputs (Responses API) | a model id you have access to |
-| `ENRICHMENT_ENABLED` | Optional | Enrichment route returns 404 `enrichment_disabled`; forced off in demo | `false` | You choose | `false` |
+| `ENRICHMENT_ENABLED` | Optional | Default enrichment switch before a dashboard override | `false` | You choose | `false` |
 | `MONID_API_KEY` | Needed if enrichment is on | 503 `monid_unconfigured` | none | Monid dashboard | opaque |
 | `MONID_DAILY_CAP` | Optional | Invalid value gives 503 `monid_unconfigured`; `0` allows cached results only | `50` | You choose | `50` |
 | `TRUST_PROXY` | Optional, not on Vercel | Ignored on Vercel. Elsewhere `true` trusts `X-Forwarded-For` for the login limit | `false` | You choose | `false` |
@@ -223,7 +226,6 @@ CALLKARO_WEBHOOK_SECRET=<openssl rand -hex 32>
 TEST_PHONE_NUMBER=<your phone, E.164>
 ALLOW_LIVE_CALLS=false
 JUDGE_ENABLED=true
-JUDGE_DAILY_CAP=10
 OPENAI_API_KEY=<key>
 OPENAI_JUDGE_MODEL=<model id>
 ENRICHMENT_ENABLED=false
@@ -236,7 +238,7 @@ Leave `TRUST_PROXY` and `DASHBOARD_TRUSTED_CLIENT_IP_HEADER` unset. Skip `MONID_
 
 Same as Profile A with these changes, so the recording shows judge scores and the report page:
 
-- `JUDGE_ENABLED=true`, `JUDGE_DAILY_CAP=30`, valid `OPENAI_API_KEY` and `OPENAI_JUDGE_MODEL` (the judge scores only appear if this works).
+- `JUDGE_ENABLED=true` with valid `OPENAI_API_KEY` and `OPENAI_JUDGE_MODEL` (the judge scores only appear if this works).
 - `ALLOW_LIVE_CALLS=false` still. The two assignment calls are placed in **Test** mode to your own phone, so live calling is never needed.
 - Optional: `ENRICHMENT_ENABLED=true`, `MONID_API_KEY`, `MONID_DAILY_CAP=5` if you want the priority card in the video. Use applicants with real GitHub URLs; demo-style `example.invalid` URLs will fail.
 - `NEXT_PUBLIC_SITE_URL=https://<your-domain>` so link previews are right.
@@ -268,7 +270,7 @@ Same as Profile A with these changes, so the recording shows judge scores and th
 
 ### 3.1 Smoke test
 
-`/api/settings` is behind dashboard auth (`proxy.ts` protects everything under `/api/` except `/api/auth/*` and `/api/webhooks/callkaro`), so authenticate first.
+`/api/settings` is behind dashboard auth (`proxy.ts` protects everything under `/api/` except `/api/auth/login` and `/api/webhooks/callkaro`), so authenticate first.
 
 - [ ] Open `https://<domain>/` - landing page renders.
 - [ ] Open `/login` - passcode form renders.
@@ -360,9 +362,10 @@ sequenceDiagram
 
 ### 4.5 One end-to-end test call (Test mode)
 
+Use the test profile and consent flow in the [extras API contract](EXTRAS_API.md). Check that the test dial code is allowed and that the destination belongs to the tester.
+
 - [ ] Vercel env is Profile A and the latest deployment is live.
-- [ ] Dashboard > Add applicant: any name, a phone that is **different** from `TEST_PHONE_NUMBER` (the API returns 403 `test_destination_conflict` if they match).
-- [ ] On that applicant open the Call dialog, leave the mode on **Test** (default), place the call. **[CODE]** The app dials `TEST_PHONE_NUMBER`, not the applicant, and responds `{callId, status:"queued"}`.
+- [ ] Create a test profile with your phone and optional name or resume. Provide explicit consent when placing the call. The API returns `{callId, status:"queued"}` after provider acceptance.
 - [ ] Answer your phone and run the interview.
 - [ ] Confirm the webhook arrived (Supabase Table editor or SQL):
 
@@ -387,12 +390,12 @@ from public.calls order by created_at desc limit 5;
 | Webhook never reaches the app (no Vercel log line) | Vercel Deployment Protection, wrong URL, or a preview domain | Use the Production domain; disable protection for it |
 | Webhook 200 but no call row for the applicant | Metadata missing `app_call_id`/`candidate_id`, so it was stored unmatched (`candidate_id` null, `mode` null) | Query `calls` ordered by `created_at`; make sure the agent echoes call metadata; re-check the outbound request |
 | No call row at all after the call | Call never went out. Dashboard showed an error, or `DEMO_MODE` is still `true` (calls are simulated, status `queued` with a `demo-` SID) | Check `/api/settings` shows `demo:false`; check the call response and Vercel logs |
-| Dial returns 503 `callkaro_unconfigured` / `invalid_destination` | Missing API key or agent id / `TEST_PHONE_NUMBER` missing or not E.164 | Fix env, redeploy |
+| Dial returns 503 `callkaro_unconfigured` / `test_call_unconfigured` | Missing API key or agent id / `TEST_PHONE_NUMBER` missing or not E.164 | Fix env, redeploy |
 | Dial returns 502 `callkaro_error` | CallKaro rejected (bad key/agent/number) or did not confirm | Check CallKaro history before retrying; an unconfirmed request leaves the call `pending` |
-| Judge not running | `JUDGE_ENABLED` not `true`; no transcript; duplicate delivery (judge only runs on first); missing `OPENAI_API_KEY`/`OPENAI_JUDGE_MODEL` (`judge_error` = judge unconfigured); 429 `judge_cooldown` (one attempt per call per minute); 429 `judge_cap_reached` (UTC-day cap, resets 05:30 IST); 503 `judge_limit_unconfigured` (bad `JUDGE_DAILY_CAP` or hosted without Supabase) | Fix the variable, redeploy, then use Re-run judge on the report page after the cooldown |
+| Judge not running | `JUDGE_ENABLED` not `true`; no transcript; duplicate delivery (judge only runs on first); missing `OPENAI_API_KEY`/`OPENAI_JUDGE_MODEL` (`judge_error` = judge unconfigured); 429 `judge_cooldown` (one attempt per call per minute); hosted mode also requires Supabase for cooldown enforcement | Fix the variable, redeploy, then use Re-run judge on the report page after the cooldown |
 | Monid 422 `profile_not_found` | Provider returned 404 for the profile URL | Fix the applicant's GitHub/LinkedIn URL |
 | Monid 422 `profile_mismatch` / `personal_profile_required` | Returned profile differs from the URL, or the GitHub account is an organization | Use a personal profile URL |
-| Monid 404 `enrichment_disabled` | `ENRICHMENT_ENABLED` is not `true`, or demo mode | Set it and redeploy |
+| Monid 404 `enrichment_disabled` | `ENRICHMENT_ENABLED` or the dashboard switch is off, Monid is unconfigured, or demo mode is on | Check the effective flag in Settings |
 | Monid 429 `enrichment_cap_reached` | `MONID_DAILY_CAP` used up for the UTC day | Raise the cap or wait |
 | Monid 503 `monid_unconfigured` | No `MONID_API_KEY` or bad cap | Set env |
 | 409 `phone_changed` | The applicant's phone was edited between opening the dialog and dialing | Refresh the applicant and place the call again |
@@ -419,7 +422,7 @@ The repo cannot answer these. Run a short throwaway call first.
 
 - [ ] Vercel on Profile B, redeployed, `/api/settings` shows `judge:true`, `demo:false`, `liveCalls:false`.
 - [ ] **[OWNER]** `TEST_PHONE_NUMBER` is the phone you will answer, in E.164. The test call dials that number, whatever the applicant's own phone is.
-- [ ] Create two applicants (for example one per call) whose phone numbers differ from `TEST_PHONE_NUMBER`. Fill college, city and graduation year so the agent has variables to use.
+- [ ] Use your test profile for both calls. You can attach your own resume to exercise the technical follow-ups.
 - [ ] Place call 1 (Hindi) from the Call dialog in Test mode. Wait for the report, then place call 2 (English). If you need to redial the same applicant, wait about a minute; recent ended calls and the rate limit can reuse or throttle (see 429/202 above) unless you use a fresh attempt.
 - [ ] Each call: confirm the `calls` row and judge scores as in 4.5.
 
