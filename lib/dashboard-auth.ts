@@ -1,5 +1,6 @@
 import "server-only";
 import { allowDashboardLogin } from "./dashboard-login-limit";
+import { dashboardAuthDisabled } from "./env";
 import { hasDashboardSession } from "./dashboard-session";
 import { matchesSecret } from "./secrets";
 
@@ -22,6 +23,8 @@ export function dashboardOriginError(request: Request, origin = new URL(request.
 }
 
 export async function dashboardAccessError(request: Request, origin = new URL(request.url).origin) {
+  if (dashboardAuthDisabled()) return dashboardOriginError(request, origin);
+
   const password = process.env.DASHBOARD_PASSWORD;
   if (!password) return reject(503, "dashboard_unconfigured", "Configure the dashboard passcode.");
 
