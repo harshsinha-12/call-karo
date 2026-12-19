@@ -59,7 +59,7 @@ npm run dev                  # http://localhost:3000 (landing), /login, /dashboa
 | `/dashboard/calls` | Every call, newest first |
 | `/dashboard/settings` | Read-only agent name, feature flags, masked test phone, webhook URL |
 
-Judge columns, Re-run judge and the priority card appear only when `JUDGE_ENABLED` and `ENRICHMENT_ENABLED` are on. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. In demo mode the seed has no judge, priority or recordings, so those parts stay hidden. The screenshots below come from the demo seed with `JUDGE_ENABLED=true ALLOW_DEMO_JUDGE=true DASHBOARD_PASSWORD=<any>`.
+Judge columns, Re-run judge and the priority card appear only when `JUDGE_ENABLED` and `ENRICHMENT_ENABLED` are on. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. In demo mode the seed has no judge, priority or recordings, so those parts stay hidden. The screenshots below come from the demo seed with `JUDGE_ENABLED=true DASHBOARD_PASSWORD=<any>`.
 
 | Landing | Sign in |
 | --- | --- |
@@ -77,14 +77,16 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 
 ## Configure Supabase and Vercel
 
-1. Open your Supabase project's SQL Editor. Apply the ordered migrations listed below, starting with the first one your project has yet to apply. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
+For the full step-by-step checklist (Supabase, env profiles, Vercel, CallKaro webhook, test calls) see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+1. Apply the ordered migrations listed below, preferably through the Supabase GitHub integration (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)); the SQL Editor or `supabase db push` also work. Use one path only and do not mix them. Start with the first migration your project has yet to apply. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
 2. Add the variables below to the Vercel deployment environment you plan to use. Set `DEMO_MODE=false`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `DASHBOARD_PASSWORD` to enable persistence and dashboard authentication. Keep credentials server-side.
 3. Deploy the app and visit `/dashboard` over HTTPS. Sign in with `DASHBOARD_PASSWORD`. HTTP clients can use Basic authentication with username `hr` and the same password. Webhook requests authenticate with their own header.
 4. Add applicants using `POST /api/candidates`. Provide E.164 numbers and optional applicant-submitted profile URLs.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DEMO_MODE` | Auto-detect | `true` forces the fake in-memory repository. Missing Supabase URL or key also enables demo mode. |
+| `DEMO_MODE` | Auto-detect | `true` forces the fake in-memory repository. `.env.example` sets `true`, so set `false` for a real deployment. Missing Supabase URL or key also enables demo mode. |
 | `SUPABASE_URL` | Empty | Supabase project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Empty | Server-only Supabase secret key or legacy service-role JWT. |
 | `DASHBOARD_PASSWORD` | Empty | Shared dashboard passcode. Required for protected dashboard and API routes, including demo. |
@@ -99,6 +101,7 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 | `JUDGE_DAILY_CAP` | `30` | Paid judge attempts per UTC day, shared by webhook and manual runs. `0` blocks paid runs. |
 | `OPENAI_API_KEY` | Empty | Server-side key for the OpenAI Responses API. |
 | `OPENAI_JUDGE_MODEL` | Empty | OpenAI model ID with strict structured output support. |
+| `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Optional public site URL used for Open Graph and Twitter preview metadata. |
 | `ENRICHMENT_ENABLED` | `false` | `true` enables GitHub and LinkedIn enrichment in persistent mode. |
 | `MONID_API_KEY` | Empty | Server-only Monid REST API key. |
 | `MONID_DAILY_CAP` | `50` | Monid `/v1/run` attempts per UTC day across the database. `0` allows existing cached results only. |
