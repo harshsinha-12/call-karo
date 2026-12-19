@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST as dial } from "@/app/api/candidates/[id]/call/route";
 import { GET as detail } from "@/app/api/candidates/[id]/route";
 import { DELETE, POST } from "@/app/api/candidates/[id]/resume/route";
-import { resumeMaxBytes, type ResumeSummary } from "@/lib/contract";
+import { resumeMaxBytes, resumeSummarySchema, type ResumeSummary } from "@/lib/contract";
 import { MemoryRepository, repository } from "@/lib/repository";
 import { resumeMetadata } from "@/lib/resume-metadata";
 import { SupabaseRepository } from "@/lib/supabase-repository";
@@ -15,7 +15,7 @@ const output: ResumeSummary = {
   headline: "Software developer",
   education: { college: null, year: null },
   experience: [],
-  projects: [{ name: "Queue Monitor", one_line: "Built a task dashboard", tech: ["Postgres"] }],
+  projects: [{ name: "Queue Monitor", one_line: "Built a task dashboard", tech: ["Postgres"], highlights: [] }],
   skills: ["Postgres"],
   probe_topics: ["Queue Monitor", "Invented Kubernetes project"],
 };
@@ -169,8 +169,50 @@ it("bounds call variables and always provides nonempty defaults", () => {
   const expanded = resumeMetadata({
     ...output,
     experience: Array(4).fill({ company: "x".repeat(100), role: "x".repeat(100), one_line: "x".repeat(160) }),
+    projects: Array(3).fill({ name: "x".repeat(100), one_line: "x".repeat(160), tech: [] }),
     probe_topics: ["one", "two", "three", "four"],
   });
-  expect(expanded.resume_summary).toHaveLength(1200);
-  expect(expanded.resume_probes).toBe("one | two | three");
+  expect(expanded.resume_summary).toHaveLength(2000);
+  expect(expanded.resume_probes).toBe("one | two | three | four");
+});
+
+it("puts experience first, marks stated end dates, and still reads older stored summaries", () => {
+  const role = { company: "Acme", role: "Engineer", one_line: "Built a queue." };
+  const older = resumeSummarySchema.parse({ ...output, experience: [role] });
+  expect(resumeMetadata(older).resume_summary).toContain(
+    "Software developer. Engineer at Acme: Built a queue. Queue Monitor: Built a task dashboard (Postgres)",
+  );
+  const summary = resumeMetadata({ ...older, experience: [
+    { ...role, end: "Present", tech: ["Redis"], highlights: ["Added retries."] },
+    { ...role, company: "Initech", end: "May 2025" },
+  ] }).resume_summary;
+  expect(summary).toContain("Engineer at Acme (current): Built a queue (Redis); Added retries. Engineer at Initech (end date: May 2025)");
+});
+
+it("drops skills, then education, then later highlights to stay within the cap", () => {
+  const highlights = ["first", "second", "third"].map((label) => `${label} ${"x".repeat(150)}`);
+  const project = { name: "Queue Monitor", one_line: "Built a task dashboard", tech: [], highlights };
+  const base = { ...output, education: { college: "Example College", year: 2027 }, projects: [project] };
+  const fits = resumeMetadata({ ...base, projects: [project, project, project] }).resume_summary;
+  expect(fits).toContain("Skills: Postgres");
+  const tight = resumeMetadata({ ...base, projects: [project, project, project],
+    experience: Array(3).fill({ company: "Acme", role: "Engineer", one_line: "Built a queue", highlights }),
+  }).resume_summary;
+  expect(tight.length).toBeLessThanOrEqual(2000);
+  expect(tight).not.toContain("Skills:");
+  expect(tight).not.toContain("Education:");
+  expect(tight).not.toContain("third");
+  expect(tight.match(/Queue Monitor/g)).toHaveLength(3);
+});
+
+it("keeps an end date only when the resume states it", async () => {
+  const role = { company: "Acme", role: "Engineer", one_line: "Built a queue", tech: [], highlights: [] };
+  provider.mockResolvedValueOnce(Response.json({
+    status: "completed",
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      ...output, experience: [{ ...role, end: "Present" }, { ...role, end: "June 2024" }],
+    }) }] }],
+  }));
+  const response = await upload(pdf("Engineer at Acme, Jan 2025 to Present"));
+  expect((await response.json()).summary.experience.map((e: { end: string | null }) => e.end)).toEqual(["Present", null]);
 });
