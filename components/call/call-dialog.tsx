@@ -169,7 +169,7 @@ function CallBody({ candidate: initial, onClose, onPlaced, onRefresh, onPlacing 
               <div className="t-body-m">{demo ? "Simulated call, no phone rings" : "Test call to a number you choose"}</div>
               <div className="t-small mt-0.5 text-ink-2">
                 {!form.supported ? "This server does not support custom test numbers, so test calls are off."
-                  : "The applicant is never contacted and their details are not sent. The call is recorded and shown as a test."}
+                  : "Applicant details are not sent and the screening record does not change. The call is recorded and shown as a test."}
               </div>
             </div>
           </div>

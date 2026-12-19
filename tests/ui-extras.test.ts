@@ -63,7 +63,7 @@ describe("testCallErrorMessage", () => {
     expect(testCallErrorMessage({ code: "test_destination_changed" })).toMatch(/new profile/);
     expect(testCallErrorMessage({ code: "test_call_unconfigured" })).toMatch(/own number/);
     expect(testCallErrorMessage({ code: "test_daily_limit", status: 429 })).toMatch(/across all numbers/);
-    expect(testCallErrorMessage({ code: "test_destination_conflict", status: 409 })).toMatch(/live applicant/);
+    expect(testCallErrorMessage({ code: "test_destination_conflict", status: 409 })).toMatch(/database has not been updated/);
     expect(testCallErrorMessage({ code: "test_consent_required" })).toMatch(/agree/);
     expect(testCallErrorMessage({ code: "phone_changed" })).toBe(PHONE_CHANGED);
   });
