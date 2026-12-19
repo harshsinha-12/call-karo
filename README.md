@@ -25,11 +25,11 @@ Use Node.js 22.13 or later.
 ```sh
 npm ci
 cp .env.example .env.local
-# Choose a local DASHBOARD_PASSWORD in .env.local.
+# .env.example already sets the fake demo passcode: demo-only-not-a-secret
 npm run dev
 ```
 
-The example environment sets `DEMO_MODE=true`, `JUDGE_ENABLED=true`, and `ALLOW_LIVE_CALLS=false`. Choose a local `DASHBOARD_PASSWORD` before signing in to view 12 fake applicants. The seeded judge results and enrichment display without provider credentials. To judge newly ingested demo calls, set `OPENAI_API_KEY` and `OPENAI_JUDGE_MODEL`. A Vercel demo also needs Supabase credentials for the shared judge cap, while `DEMO_MODE=true` keeps the applicant records in memory. Scripts can use HTTP Basic with username `hr` on `http://localhost:3000/api/candidates`. Seeded interviews include scores, per-question evidence, example profiles and a generated placeholder recording at `/demo/placeholder.wav`. The recording is a short tone and contains no interview audio. One call is labeled Test. Demo LinkedIn URLs use the reserved `example.invalid` domain and demo profile data uses no provider quota. Candidate changes and call records are in memory and reset when the server process restarts. Test calls are simulated in demo mode, including when no test phone is configured. Both demo mode and the absence of Supabase configuration select the memory repository.
+The example environment sets `DEMO_MODE=true`, `JUDGE_ENABLED=true`, and `ALLOW_LIVE_CALLS=false`. Protected routes need `DASHBOARD_PASSWORD`. `.env.example` sets the obviously fake value `demo-only-not-a-secret` for local demos, so open `/login`, enter it, and view 12 fake applicants. The seeded judge results and enrichment display without provider credentials. To judge newly ingested demo calls, set `OPENAI_API_KEY` and `OPENAI_JUDGE_MODEL`. A Vercel demo also needs Supabase credentials for the shared judge cap, while `DEMO_MODE=true` keeps the applicant records in memory. Scripts can use HTTP Basic with username `hr` on `http://localhost:3000/api/candidates`. Seeded interviews include scores, per-question evidence, example profiles and a generated placeholder recording at `/demo/placeholder.wav`. The recording is a short tone and contains no interview audio. One call is labeled Test. Demo LinkedIn URLs use the reserved `example.invalid` domain and demo profile data uses no provider quota. Candidate changes and call records are in memory and reset when the server process restarts. Test calls are simulated in demo mode, including when no test phone is configured. Both demo mode and the absence of Supabase configuration select the memory repository.
 
 To replay the fake webhook locally, set a local `CALLKARO_WEBHOOK_SECRET`, and restart the dev server. Run `npm run webhook:sample` twice. Both responses should be HTTP 200. The seeded Aarav Sample record should have one call for `fixture-call-ended`. For a different dev-server port, run `npm run webhook:sample -- 3100`.
 
@@ -39,6 +39,41 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+## Frontend
+
+Light, minimal dashboard built with Next.js, Tailwind CSS v4 and Geist. It talks only to the API routes above and runs fully on demo data.
+
+```sh
+npm ci
+cp .env.example .env.local   # demo passcode: demo-only-not-a-secret
+npm run dev                  # http://localhost:3000 (landing), /login, /dashboard
+```
+
+| Route | Screen |
+| --- | --- |
+| `/` | Public landing page |
+| `/login` | Passcode sign in, then redirects to `/dashboard` |
+| `/dashboard` | Candidates: stats, filters, search, sort, ranked table, Add applicant, Call top 3 |
+| `/dashboard/candidates/[id]` | Report: summary, recording player, evidence, scores, confirmed details, call priority |
+| `/dashboard/calls` | Every call, newest first |
+| `/dashboard/settings` | Read-only agent name, feature flags, masked test phone, webhook URL |
+
+Judge columns, Re-run judge and the priority card appear only when `JUDGE_ENABLED` and `ENRICHMENT_ENABLED` are on. Test calls are the default. The Live tab needs `ALLOW_LIVE_CALLS=true` plus the confirmation checkbox. In demo mode the seed has no judge, priority or recordings, so those parts stay hidden. The screenshots below come from the demo seed with `JUDGE_ENABLED=true ALLOW_DEMO_JUDGE=true DASHBOARD_PASSWORD=<any>`.
+
+| Landing | Sign in |
+| --- | --- |
+| ![Landing](docs/screenshots/landing.png) | ![Sign in](docs/screenshots/login.png) |
+
+| Candidates |
+| --- |
+| ![Candidates](docs/screenshots/candidates.png) |
+
+| Report | Place call |
+| --- | --- |
+| ![Report](docs/screenshots/report.png) | ![Place call](docs/screenshots/place-call.png) |
+
+Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, Meter, StatCard, Dialog, SegmentedControl, Toggle, Toast), `components/{candidates,report,call,calls,settings}` hold the screens, and `lib/ui` holds the typed API client and list logic.
 
 ## Configure Supabase and Vercel
 
