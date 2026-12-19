@@ -37,7 +37,7 @@ export function POST(request: Request, context: { params: Promise<{ id: string }
       throw new HttpError(409, "phone_changed", "The applicant phone changed. Refresh and confirm the call again.");
     }
     if (reservation.kind === "test_destination_conflict") {
-      throw new HttpError(403, "test_destination_conflict", "The test destination belongs to a live applicant.");
+      throw new HttpError(403, "test_destination_conflict", "The database has not been updated to allow test calls to applicant numbers.");
     }
     if (reservation.kind === "rate_limited") {
       throw new HttpError(429, "call_rate_limited", "Call rate limit reached. Retry next minute.");

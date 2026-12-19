@@ -62,12 +62,25 @@ describe("outbound call safeguards", () => {
       test_consent: true, test_consent_at: "2026-12-18T00:00:05.000Z" });
   });
 
-  it("rejects missing, invalid, or applicant-matching test destinations before calling", async () => {
-    for (const number of [undefined, "5550199", candidate.phone]) {
+  it("rejects missing or invalid test destinations before calling", async () => {
+    for (const number of [undefined, "5550199"]) {
       vi.stubEnv("TEST_PHONE_NUMBER", number);
-      expect((await submit("test")).status).toBe(number === candidate.phone ? 403 : 503);
+      expect((await submit("test")).status).toBe(503);
     }
     expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it("rings the applicant's own number as a test without changing their screening summary", async () => {
+    vi.stubEnv("TEST_PHONE_NUMBER", candidate.phone);
+    const before = await repo.getCandidate(candidate.id);
+    outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: "own-number" }));
+    const response = await submit("test");
+    expect(response.status).toBe(200);
+    const { callId } = await response.json();
+    expect(JSON.parse(String(outbound.mock.calls[0][1]?.body)).to_number).toBe(candidate.phone);
+    expect(await repo.getCall(callId)).toMatchObject({ mode: "test" });
+    const after = await repo.getCandidate(candidate.id);
+    expect(after).toEqual({ ...before, latestTestCall: expect.objectContaining({ id: callId, mode: "test" }) });
   });
 
   it("requires both live confirmations and supports the alternate provider response", async () => {
@@ -118,15 +131,16 @@ describe("outbound call safeguards", () => {
     expect(JSON.parse(String(outbound.mock.calls[0][1]?.body)).to_number).toBe(correctedPhone);
   });
 
-  it("keeps an existing test replay when a phone edit would now block a fresh test dial", async () => {
+  it("keeps an existing test replay after a phone edit makes the numbers match", async () => {
     outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: "original-test" }));
     const first = await (await submit("test", undefined, "existing-test")).json();
     await repo.updateCandidate(candidate.id, { phone: testPhone });
     const replay = await submit("test", undefined, "existing-test");
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual(first);
-    expect((await submit("test", undefined, "fresh-test")).status).toBe(403);
-    expect(outbound).toHaveBeenCalledTimes(1);
+    outbound.mockResolvedValueOnce(Response.json({ status: "done", call_sid: "fresh-test" }));
+    expect((await submit("test", undefined, "fresh-test")).status).toBe(200);
+    expect(outbound).toHaveBeenCalledTimes(2);
   });
 
   it("returns the pending call ID after provider acceptance when linking times out", async () => {

@@ -189,9 +189,6 @@ export class MemoryRepository implements Repository {
       if (candidate.self_test && target.testNumber && candidate.phone !== target.testNumber) {
         return { kind: "test_destination_changed" };
       }
-      if (this.candidates.some((item) => !item.self_test && item.phone === target.testNumber)) {
-        return { kind: "test_destination_conflict" };
-      }
       const now = Date.now();
       const today = new Date(now).toISOString().slice(0, 10);
       const testCalls = this.calls.filter((call) => call.mode === "test");

@@ -143,10 +143,6 @@ async function verifyReservations(repo: SupabaseRepository, origin: string, toke
     method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ mode: "test", phone, consent }),
   });
   const applicant = await repo.createCandidate({ phone: applicantPhone });
-  const conflicted = await repo.createCandidate({ phone: applicantPhone }, true);
-  const conflict = await dial(request(applicantPhone, true, "conflict"), { params: Promise.resolve({ id: conflicted.id }) });
-  expect(conflict.status).toBe(403);
-  expect(await conflict.json()).toMatchObject({ error: { code: "test_destination_conflict" } });
   const changed = await dial(request(applicantPhone, true, "changed"), testContext);
   expect(changed.status).toBe(409);
   expect(await changed.json()).toMatchObject({ error: { code: "test_destination_changed" } });
@@ -177,7 +173,13 @@ async function verifyReservations(repo: SupabaseRepository, origin: string, toke
   expect(cap.status).toBe(429);
   expect(await cap.json()).toMatchObject({ error: { code: "test_daily_limit" } });
   expect((await repo.listCandidates()).map(({ id }) => id)).toEqual([applicant.id]);
-  console.log("Test calls: verified consent rejection and persistence, applicant conflict, changed destination, replay, and global cap.");
+  const shared = await repo.createCandidate({ phone: applicantPhone }, true);
+  const sharedDial = await repo.beginOutboundCall(shared.id, "test", "shared", {
+    expectedPhone: applicantPhone, testNumber: applicantPhone, consent: true, testDailyCap: 2,
+  });
+  expect(sharedDial.kind).toBe("created");
+  expect(await repo.candidateCalls(applicant.id)).toEqual([]);
+  console.log("Test calls: verified consent rejection and persistence, shared applicant number, changed destination, replay, and global cap.");
   return queued.callId as string;
 }
 

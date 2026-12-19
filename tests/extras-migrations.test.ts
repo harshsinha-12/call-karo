@@ -56,11 +56,9 @@ it("applies the extras migrations over the deployed schema and preserves existin
     await expect(reserve(profileIds[0], tester, tester, 30, "denied", false)).rejects.toThrow("Invalid test call reservation");
     expect((await reserve(profileIds[0], applicant, tester)).kind).toBe("candidate_phone_changed");
     expect((await reserve(profileIds[0], tester, secondNumber)).kind).toBe("test_destination_changed");
-    expect((await reserve(applicantId, applicant, applicant)).kind).toBe("test_destination_conflict");
     expect((await reserve(legacyId, "+919876543299", tester, 30, null)).kind).toBe("reused");
-    const conflictId = await insertCandidate(secondNumber);
-    expect((await reserve(otherId, secondNumber, secondNumber)).kind).toBe("test_destination_conflict");
-    await db.query("delete from candidates where id = $1", [conflictId]);
+    // A live applicant may take a number a test profile already uses, and that number stays testable.
+    const sharedId = await insertCandidate(secondNumber);
 
     const results = await Promise.all(profileIds.map((id) => reserve(id, tester, tester)));
     expect(results.map((result) => result.kind)).toEqual(["created", "created", "created", "created"]);
@@ -70,6 +68,7 @@ it("applies the extras migrations over the deployed schema and preserves existin
     expect((await reserve(otherId, secondNumber, secondNumber, 6)).kind).toBe("test_daily_limit");
     await db.query("update calls set created_at = date_trunc('day', now(), 'UTC') - interval '1 second' where id = $1", [results[0].callId]);
     expect((await reserve(otherId, secondNumber, secondNumber, 6)).kind).toBe("created");
+    expect(await scalar("select count(*)::int as value from calls where candidate_id = $1", [sharedId])).toBe(0);
 
     expect(await scalar<Reservation>("select begin_outbound_call($1, 'live', 'legacy', $2, null) as value",
       [applicantId, applicant])).toMatchObject({ kind: "created" });
