@@ -191,17 +191,29 @@ export const candidateSchema = candidateRecordSchema.extend({
 });
 export type Candidate = z.infer<typeof candidateSchema>;
 const resumeLine = (limit: number) => z.string().trim().min(1).max(limit);
+const experienceEntry = z.object({
+  company: resumeLine(100), role: resumeLine(100), one_line: resumeLine(160),
+});
+const projectEntry = z.object({
+  name: resumeLine(100), one_line: resumeLine(160), tech: z.array(resumeLine(40)).max(6),
+});
+const experienceDetail = {
+  end: resumeLine(30).nullable(), tech: z.array(resumeLine(40)).max(6), highlights: z.array(resumeLine(200)).max(3),
+};
+const projectDetail = { highlights: z.array(resumeLine(200)).max(3) };
+// Stored summaries. The detail fields are optional because older uploads do not have them.
 export const resumeSummarySchema = z.object({
   headline: resumeLine(160).nullable(),
   education: z.object({ college: resumeLine(120).nullable(), year: graduationYear.nullable() }),
-  experience: z.array(z.object({
-    company: resumeLine(100), role: resumeLine(100), one_line: resumeLine(160),
-  })).max(4),
-  projects: z.array(z.object({
-    name: resumeLine(100), one_line: resumeLine(160), tech: z.array(resumeLine(40)).max(6),
-  })).max(3),
+  experience: z.array(experienceEntry.extend(z.object(experienceDetail).partial().shape)).max(4),
+  projects: z.array(projectEntry.extend(z.object(projectDetail).partial().shape)).max(3),
   skills: z.array(resumeLine(40)).max(10),
-  probe_topics: z.array(resumeLine(100)).max(3),
+  probe_topics: z.array(resumeLine(100)).max(5),
+});
+// New extractions. Strict structured output requires every field.
+export const resumeExtractionSchema = resumeSummarySchema.extend({
+  experience: z.array(experienceEntry.extend(experienceDetail)).max(4),
+  projects: z.array(projectEntry.extend(projectDetail)).max(3),
 });
 export type ResumeSummary = z.infer<typeof resumeSummarySchema>;
 export const resumeSchema = z.object({
