@@ -4,6 +4,7 @@ import { GitHubIcon, GlobeIcon, LinkedInIcon, XIcon } from "./icons";
 import { Avatar } from "@/components/ui/avatar";
 import { Chip, type Tone } from "@/components/ui/chip";
 import { REPO_URL } from "@/components/social-links";
+import { Logo } from "@/components/logo";
 
 const wrap = "mx-auto w-full max-w-[1200px] px-6";
 const primaryBtn = "t-body-m inline-flex items-center justify-center gap-2 rounded-lg border border-primary bg-primary px-[18px] py-2.5 text-on-primary transition-colors hover:bg-[#2a2a2a]";
@@ -55,12 +56,6 @@ const faqs = [
   ["How are scores checked?", "Each score has a quote from the call, and a second model re-scores it. Disagreements are flagged for review."],
 ];
 
-const Logo = () => (
-  <span className="flex items-center gap-2.5">
-    <span className="size-6 rounded-lg bg-accent" aria-hidden />
-    <span className="t-body-m" style={{ fontWeight: 600 }}>Screener</span>
-  </span>
-);
 const Label = ({ children }: { children: string }) => (
   <div className="t-label text-accent">{children}</div>
 );

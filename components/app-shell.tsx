@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Phone, SlidersHorizontal, Users } from "lucide-react";
 import { SocialLinks } from "./social-links";
+import { LogoMark, Wordmark } from "./logo";
 import { LogOut } from "lucide-react";
 import { useToast } from "./ui/toast";
 import { api } from "@/lib/ui/api";
@@ -70,7 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-3 lg:hidden">
         <Brand compact />
-        <nav aria-label="Main" className="flex gap-1">
+        <nav aria-label="Main" className="order-last flex w-full gap-1 sm:order-none sm:w-auto">
           {nav.map(({ href, label }) => (
             <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}
               className={cn("t-small-m rounded-md px-2.5 py-1.5", active(href) ? "bg-sunken text-ink" : "text-ink-2")}>
@@ -98,9 +99,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 function Brand({ compact }: { compact?: boolean }) {
   return (
     <Link href="/dashboard" className={cn("flex items-center gap-3", compact ? "" : "px-6 pb-5 pt-6")}>
-      <span className="size-6 rounded-lg bg-accent" aria-hidden />
+      <LogoMark />
       <span>
-        <span className="t-body-m block leading-[18px]" style={{ fontWeight: 600 }}>Screener</span>
+        <span className="flex h-[18px] items-center text-ink"><Wordmark /></span>
         {!compact && <span className="t-small block text-ink-3">for HireRight Tech</span>}
       </span>
     </Link>

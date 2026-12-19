@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Logo } from "@/components/logo";
 import { api, ApiError } from "@/lib/ui/api";
 import { safeNext } from "@/lib/ui/redirect";
 
@@ -38,8 +39,7 @@ export function LoginForm() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-bg px-4 py-12">
       <Link href="/" className="mb-8 flex items-center gap-2.5" aria-label="Screener home">
-        <span className="size-6 rounded-lg bg-accent" aria-hidden />
-        <span className="t-body-m" style={{ fontWeight: 600 }}>Screener</span>
+        <Logo />
       </Link>
       <Card className="w-full max-w-[400px] p-8 shadow-[0_24px_60px_-32px_rgba(20,20,20,0.18)]">
         <h1 className="t-display-m">Sign in</h1>
