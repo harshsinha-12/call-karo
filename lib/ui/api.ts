@@ -46,7 +46,8 @@ export const api = {
     request("/api/test-profiles", testProfileResponseSchema, { method: "POST", body: JSON.stringify(body) }),
   uploadResume: (id: string, file: File) => {
     const form = new FormData();
-    form.append(resumeUploadField, file);
+    // Browsers leave File.type empty for some .pdf files, and the server requires application/pdf.
+    form.append(resumeUploadField, file.type === "application/pdf" ? file : new File([file], file.name, { type: "application/pdf" }));
     return request(`/api/candidates/${id}/resume`, resumeSchema, { method: "POST", body: form });
   },
   deleteResume: (id: string) =>

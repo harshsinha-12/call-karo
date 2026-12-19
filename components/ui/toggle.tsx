@@ -14,12 +14,12 @@ export function Toggle({ checked, onChange, label, disabled, describedBy }: {
   );
 }
 
-export function Checkbox({ checked, onChange, children, id }: {
-  checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode; id: string;
+export function Checkbox({ checked, onChange, children, id, disabled }: {
+  checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode; id: string; disabled?: boolean;
 }) {
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-start gap-2.5">
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+    <label htmlFor={id} className={cn("flex items-start gap-2.5", disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer")}>
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
       <span aria-hidden className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
         "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink",
         checked ? "border-ink bg-ink" : "border-line-strong bg-surface")}>

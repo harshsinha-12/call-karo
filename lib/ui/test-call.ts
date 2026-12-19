@@ -57,7 +57,8 @@ export function testCallFields(i: { phone?: string; name?: string }): TestFields
 }
 
 /** Consent is tied to one destination. "default" stands for the server's configured number. */
-export const destinationKey = (usingDefault: boolean, phoneText: string) => (usingDefault ? "default" : normalizePhone(phoneText));
+/** The default key includes the masked number shown, so consent cannot carry over to a default that was not visible yet. */
+export const destinationKey = (usingDefault: boolean, phoneText: string) => (usingDefault ? `default:${phoneText}` : normalizePhone(phoneText));
 
 /** Everything the test form needs to decide whether the call button unlocks. Pure so it can be tested. */
 export function testFormState(i: {
@@ -74,8 +75,10 @@ export function testFormState(i: {
   const dest = destinationKey(usingDefault, phoneText);
   // Changing the number, or switching to or from the default, silently drops consent given for the old one.
   const consent = i.consentFor !== null && i.consentFor === dest;
+  /** Consent can only be given once settings loaded and the shown destination is usable. */
+  const canConsent = i.settingsLoaded && (i.supported ?? true) && phoneOk;
   return {
-    phoneText, usingDefault, countryProblem, phoneOk, dest, consent,
+    phoneText, usingDefault, countryProblem, phoneOk, dest, consent, canConsent,
     phone: usingDefault ? undefined : normalizePhone(phoneText),
     ready: i.settingsLoaded && (i.supported ?? true) && phoneOk && consent,
   };

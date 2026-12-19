@@ -82,4 +82,30 @@ describe("runTestCall", () => {
     expect(await run(d, { resume: null })).toMatchObject({ kind: "resume_failed" });
     expect(d.deps.placeCall).toHaveBeenCalledTimes(1);
   });
+
+  it("deletes on retry when an upload failed with an unknown outcome", async () => {
+    const s = setup({ uploadResume: vi.fn().mockRejectedValueOnce(new Error("response lost")) });
+    expect(await run(s, { resume: file("a.pdf") })).toMatchObject({ kind: "resume_failed" });
+    await run(s, { resume: null });
+    expect(s.deps.deleteResume).toHaveBeenCalledWith("p1");
+    expect(s.deps.placeCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-uploads the same file after an ambiguous failed replace", async () => {
+    const s = setup();
+    const f = file("a.pdf");
+    await run(s, { resume: f });
+    s.state.dirty = true;
+    await run(s, { resume: f });
+    expect(s.deps.uploadResume).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses a fresh profile when the tester name changes", async () => {
+    const s = setup();
+    const go = (name?: string) => runTestCall(s.deps, s.state, { fields: { consent: true, ...(name ? { name } : {}) }, resume: null, dialKey: "k" }, { cancelled: () => false });
+    await go("Asha");
+    await go(undefined);
+    expect(s.deps.createProfile).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(s.deps.createProfile).mock.calls[1][0]).toEqual({});
+  });
 });

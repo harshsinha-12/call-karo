@@ -8,7 +8,8 @@ export type TestFlowDeps = {
   placeCall: (id: string, body: { mode: "test" } & TestFields, key: string) => Promise<CallResponse>;
 };
 /** Survives retries inside one open dialog. */
-export type TestFlowState = { profile: { key: string; id: string } | null; uploaded: File | null };
+/** `dirty` means an upload failed with an unknown outcome, so the profile may hold a resume the form no longer has. */
+export type TestFlowState = { profile: { key: string; id: string } | null; uploaded: File | null; dirty?: boolean };
 export type TestFlowResult =
   | { kind: "placed"; reportId: string; res: CallResponse }
   | { kind: "cancelled" }
@@ -26,7 +27,8 @@ export async function runTestCall(
   hooks: { cancelled: () => boolean; step?: (s: "profile" | "resume" | "call") => void },
 ): Promise<TestFlowResult> {
   const { fields } = input;
-  const key = fields.phone ?? "default";
+  // Name is part of the key: the server falls back to a stored name when the form omits it, so an edited name needs a fresh profile.
+  const key = `${fields.phone ?? "default"}|${fields.name ?? ""}`;
   hooks.step?.("profile");
   let id: string;
   if (state.profile?.key === key) id = state.profile.id;
@@ -34,20 +36,24 @@ export async function runTestCall(
     const created = await deps.createProfile({ ...(fields.phone ? { phone: fields.phone } : {}), ...(fields.name ? { name: fields.name } : {}) });
     state.profile = { key, id: created.candidateId };
     state.uploaded = null;
+    state.dirty = false;
     id = created.candidateId;
   }
   if (hooks.cancelled()) return { kind: "cancelled" };
 
-  if (!input.resume && state.uploaded) {
+  if (!input.resume && (state.uploaded || state.dirty)) {
     // Removed after an earlier attempt uploaded it: take it off the profile before dialing.
-    try { await deps.deleteResume(id); state.uploaded = null; }
+    try { await deps.deleteResume(id); state.uploaded = null; state.dirty = false; }
     catch (error) { return { kind: "resume_failed", error }; }
     if (hooks.cancelled()) return { kind: "cancelled" };
   }
-  if (input.resume && state.uploaded !== input.resume) {
+  if (input.resume && (state.uploaded !== input.resume || state.dirty)) {
     hooks.step?.("resume");
-    try { await deps.uploadResume(id, input.resume); state.uploaded = input.resume; }
-    catch (error) { return { kind: "resume_failed", error }; }
+    try { await deps.uploadResume(id, input.resume); state.uploaded = input.resume; state.dirty = false; }
+    catch (error) {
+      // The server may have stored the file even though the response was lost or an error came back.
+      state.dirty = true;
+      return { kind: "resume_failed", error }; }
     if (hooks.cancelled()) return { kind: "cancelled" };
   }
   hooks.step?.("call");

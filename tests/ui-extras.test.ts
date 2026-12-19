@@ -80,7 +80,7 @@ import { vi } from "vitest";
 
 describe("testFormState (consent bound to the shown destination)", () => {
   const base = { typed: null, masked: "•••• 1234", demo: false, codes: ["+91"], consentFor: null as string | null, settingsLoaded: true };
-  const ok = { ...base, consentFor: "default" };
+  const ok = { ...base, consentFor: "default:•••• 1234" };
   it("keeps the call locked until consent is ticked, even with a valid number", () => {
     expect(testFormState(base).ready).toBe(false);
     expect(testFormState(ok).ready).toBe(true);
@@ -100,7 +100,7 @@ describe("testFormState (consent bound to the shown destination)", () => {
   });
   it("locks without a default or valid typed number, and when the country is not allowed", () => {
     expect(testFormState({ ...ok, masked: null }).ready).toBe(false);
-    expect(testFormState({ ...ok, masked: null, demo: true }).ready).toBe(true);
+    expect(testFormState({ ...ok, masked: null, demo: true, consentFor: "default:" }).ready).toBe(true);
     expect(testFormState({ ...base, typed: "98765", consentFor: "98765" }).ready).toBe(false);
     const us = testFormState({ ...base, typed: "+1 415 555 0100", consentFor: "+14155550100" });
     expect(us.ready).toBe(false);
@@ -108,6 +108,18 @@ describe("testFormState (consent bound to the shown destination)", () => {
     const good = testFormState({ ...base, typed: "+91 98765 43210", consentFor: "+919876543210" });
     expect(good.ready).toBe(true);
     expect(good.phone).toBe("+919876543210");
+  });
+  it("only accepts consent once settings and a usable destination are shown", () => {
+    expect(testFormState({ ...base, settingsLoaded: false, masked: null }).canConsent).toBe(false);
+    expect(testFormState({ ...base, masked: null }).canConsent).toBe(false);
+    expect(testFormState(base).canConsent).toBe(true);
+    expect(testFormState({ ...base, typed: "+1 415 555 0100" }).canConsent).toBe(false);
+  });
+  it("does not carry consent given before the default was visible onto the default that loads later", () => {
+    const early = testFormState({ ...base, masked: null, settingsLoaded: false });
+    const later = testFormState({ ...base, consentFor: early.dest });
+    expect(later.consent).toBe(false);
+    expect(later.ready).toBe(false);
   });
   it("waits for settings and for server support", () => {
     expect(testFormState({ ...ok, settingsLoaded: false }).ready).toBe(false);
@@ -136,5 +148,21 @@ describe("saveEnrichment (optimistic toggle)", () => {
     const err = await saveEnrichment(before, true, vi.fn().mockRejectedValue(new Error("Monid is not configured")), (s) => seen.push(s.flags.enrichment));
     expect(err).toBe("Monid is not configured");
     expect(seen).toEqual([true, false]);
+  });
+});
+
+describe("uploadResume MIME type", () => {
+  it("sends application/pdf for a .pdf with an empty File.type, keeping the filename", async () => {
+    const { api } = await import("@/lib/ui/api");
+    const sent: FormData[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => {
+      sent.push(init.body as FormData);
+      return new Response(JSON.stringify({ filename: "cv.pdf", summary: { headline: null, education: { college: null, year: null }, experience: [], projects: [], skills: [], probe_topics: [] }, updatedAt: "2026-12-19T00:00:00+05:30" }), { status: 200 });
+    }));
+    await api.uploadResume("id", new File(["%PDF"], "cv.pdf", { type: "" }));
+    const part = sent[0].get("file") as File;
+    expect(part.type).toBe("application/pdf");
+    expect(part.name).toBe("cv.pdf");
+    vi.unstubAllGlobals();
   });
 });

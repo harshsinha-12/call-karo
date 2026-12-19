@@ -19,7 +19,7 @@ export function useTesterForm(settings: SettingsResponse | null, opts: { resume?
   const supported = !settings || settings.testCallCountryCodes !== undefined;
   return {
     phoneText, setPhone: setTyped, useDefault: () => setTyped(null), usingDefault, masked,
-    name, setName, consent: st.consent, setConsent: (v: boolean) => setConsentFor(v ? st.dest : null), supported, resume, setResume: opts.resume === false ? () => {} : setResume,
+    name, setName, consent: st.consent, setConsent: (v: boolean) => setConsentFor(v && st.canConsent ? st.dest : null), canConsent: st.canConsent, supported, resume, setResume: opts.resume === false ? () => {} : setResume,
     phone, phoneOk, countryProblem, ready: st.ready,
     /** Request fields for the API. Name and phone are left out when empty. */
     payload: () => {
@@ -75,7 +75,7 @@ export function TesterFields({ form, settings, disabled, showName = true, showRe
         </div>
       )}
       {!form.supported && <p role="alert" className="t-small rounded-lg bg-warn-soft px-3.5 py-2.5 text-warn">This server does not support custom test numbers yet. Test calls are disabled.</p>}
-      <Checkbox id={`${idPrefix}-consent`} checked={form.consent} onChange={form.setConsent}>{TEST_CONSENT}</Checkbox>
+      <Checkbox id={`${idPrefix}-consent`} checked={form.consent} onChange={form.setConsent} disabled={!form.canConsent}>{TEST_CONSENT}</Checkbox>
     </div>
   );
 }
