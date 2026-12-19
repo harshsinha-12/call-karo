@@ -53,6 +53,7 @@ Every file is wrapped in `begin; ... commit;`, so a failed file rolls back clean
 | 17 | `20261219100100_app_settings.sql` | Stores the dashboard enrichment switch. |
 | 18 | `20261219100200_test_calls.sql` | Adds test profiles, consent and atomic test call quotas. |
 | 19 | `20261219100300_candidate_resumes.sql` | Stores extracted resume text and summaries. |
+| 20 | `20261219100400_test_call_applicant_number.sql` | Lets a test call ring a number that is saved on an applicant. |
 
 **Preferred path: the Supabase GitHub integration. Fallback: `supabase db push` or the SQL editor.**
 
@@ -449,7 +450,7 @@ Documentation-only task: none of these were fixed in app code.
 3. **`NEXT_PUBLIC_SITE_URL` was undocumented.** Read in `app/layout.tsx` (Open Graph base URL) but absent from `.env.example` and the README table. Added to the README table in this PR; `.env.example` left untouched (optional variable).
 4. **README referenced `ALLOW_DEMO_JUDGE`** (screenshot instructions) but no code reads that variable. It was a no-op; the stale mention is removed from the README in this PR.
 5. **Old function overloads remain.** No migration drops the 3-arg `begin_outbound_call` (migration 9) or the 2-arg `allow_dashboard_login` (migration 13) after migrations 14 and 15 add 5-arg and 3-arg versions. Both are `service_role`-only and harmless if the app uses the new ones, but the verification query shows two rows for each.
-6. **README says a test number matching the applicant is "rejected"**; precisely, the code returns 403 `test_destination_conflict`. Not a contradiction, just the exact code.
+6. **Resolved:** test numbers may now match an applicant's phone (migration `20261219100400`).
 7. **Language is never passed to CallKaro.** `startOutboundCall` accepts an optional `language` but `app/api/candidates/[id]/call/route.ts` never sets it, so Hindi vs English is decided entirely by the agent.
 8. **No `supabase/config.toml`.** The integration setup (working directory `.`) is not documented as requiring it, but `supabase link` and `db push` may need `supabase init` first. The README documents only the SQL editor path and does not mention the GitHub integration or the do-not-mix-paths rule; this runbook is the reference.
 9. **Unverifiable from the repo:** CallKaro's retry policy (5xx only, from the brief), the `x_secrets.HR_SCREENING_WEBHOOK` vault feature, recording URL expiry, and the CallKaro and Vercel dashboard menu names.

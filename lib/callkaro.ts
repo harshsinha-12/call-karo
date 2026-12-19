@@ -14,6 +14,7 @@ export const outboundReservationSchema = z.discriminatedUnion("kind", [
   callResponseSchema.extend({ kind: z.literal("reused") }),
   z.object({ kind: z.literal("rate_limited") }),
   z.object({ kind: z.literal("candidate_phone_changed") }),
+  // Only returned by a database without migration 20261219100400.
   z.object({ kind: z.literal("test_destination_conflict") }),
   z.object({ kind: z.literal("test_destination_changed") }),
   z.object({ kind: z.literal("test_daily_limit") }),

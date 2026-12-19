@@ -30,7 +30,7 @@ const TEST_CALL_ERRORS: Record<string, string> = {
   test_country_not_allowed: "Test calls are not available for this country code. Use a number from an allowed country.",
   invalid_test_phone: "This number cannot receive test calls. Check it and use a standard mobile number.",
   test_daily_limit: "The daily limit for test calls across all numbers has been reached. Try again tomorrow.",
-  test_destination_conflict: "This number belongs to a live applicant. Test calls cannot ring a real applicant. Use your own number.",
+  test_destination_conflict: "This number is saved on an applicant, and the database has not been updated to allow test calls to it yet.",
   test_consent_required: "Confirm that this is your number and that you agree to the recorded call.",
   test_destination_changed: "The number changed after the test profile was created. Start the call again to create a new profile.",
   test_call_unconfigured: "No default test number is set on the server. Enter your own number.",

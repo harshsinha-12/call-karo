@@ -4,6 +4,7 @@ import { POST as create } from "@/app/api/test-profiles/route";
 import { GET as listCandidates } from "@/app/api/candidates/route";
 import { GET as candidateDetail } from "@/app/api/candidates/[id]/route";
 import { GET as listCalls } from "@/app/api/calls/route";
+import { parseCallEnded, webhookEnvelopeSchema } from "@/lib/call-ended";
 import { candidateDetailSchema } from "@/lib/contract";
 import { MemoryRepository, repository } from "@/lib/repository";
 
@@ -103,13 +104,39 @@ it("rejects missing or false consent, unsupported, malformed and premium test nu
   expect(provider).not.toHaveBeenCalled();
 });
 
-it("refuses a test destination held by another applicant", async () => {
+it.each(["before", "after"])("rings a number saved on a live applicant added %s the test profile", async (order) => {
+  const add = () => repo.createCandidate({ phone, name: "Private Applicant", college: "Private College" });
+  const earlier = order === "before" ? await add() : null;
   const id = await profile();
-  await repo.createCandidate({ phone, name: "Private Applicant" });
+  const applicant = earlier ?? await add();
   const response = await dial(id, { mode: "test", phone, consent: true });
-  expect(response.status).toBe(403);
-  expect(await response.json()).toMatchObject({ error: { code: "test_destination_conflict" } });
-  expect(provider).not.toHaveBeenCalled();
+  expect(response.status).toBe(200);
+  const sent = JSON.parse(String(provider.mock.calls[0][1]?.body));
+  expect(sent.to_number).toBe(phone);
+  expect(sent.metadata).toMatchObject({ candidate_id: id, name: "Self Tester" });
+  expect(JSON.stringify(sent)).not.toContain("Private");
+  expect(await repo.candidateCalls(applicant.id)).toEqual([]);
+  expect(await repo.updateCandidate(applicant.id, { phone })).toBe(true);
+});
+
+it.each(["full", "missing", "late link"])("keeps live and test results apart on a shared number (%s metadata)", async (metadata) => {
+  const applicant = await repo.createCandidate({ phone, name: "Applicant" });
+  const testerId = await profile();
+  const sids = ["live-sid", "test-sid"];
+  provider.mockImplementation(async () => Response.json({ status: "done", call_sid: sids.shift() }));
+  if (metadata === "late link") vi.spyOn(repo, "settleOutboundCall").mockRejectedValue(new Error("offline"));
+  const live = await (await dial(applicant.id, { mode: "live", confirm: true }, "live")).json();
+  const test = await (await dial(testerId, { mode: "test", phone, consent: true }, "test")).json();
+  for (const [sid, sent, owner] of [["test-sid", test, testerId], ["live-sid", live, applicant.id]] as const) {
+    const { call: ended, match } = parseCallEnded(webhookEnvelopeSchema.parse({
+      event: "call_ended",
+      data: { callSid: sid, transcription: sid,
+        ...(metadata === "missing" ? {} : { call_metadata: { app_call_id: sent.callId, candidate_id: owner } }) },
+    }));
+    await repo.ingestEndedCall(ended, match);
+  }
+  expect(await repo.candidateCalls(applicant.id)).toMatchObject([{ id: live.callId, mode: "live", transcript: "live-sid" }]);
+  expect(await repo.candidateCalls(testerId)).toMatchObject([{ id: test.callId, mode: "test", transcript: "test-sid" }]);
 });
 
 it("allows more than three calls to the same number within the global limit and reuses keyed calls", async () => {
