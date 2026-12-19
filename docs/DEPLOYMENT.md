@@ -50,23 +50,73 @@ Every file is wrapped in `begin; ... commit;`, so a failed file rolls back clean
 | 14 | `20261218001400_outbound_phone_check.sql` | Adds the 5-arg `begin_outbound_call` (phone-changed and test-destination checks). |
 | 15 | `20261218001500_login_address_fallback.sql` | Adds the 3-arg `allow_dashboard_login` (unknown-IP fallback bucket). |
 
-**Which method to prefer: the Supabase CLI.** It records applied versions in `supabase_migrations.schema_migrations`, so re-running `db push` is safe and later migrations are one command. The SQL editor has no history and you can easily paste a file twice (most files use plain `create`, not `if not exists`, so a repeat fails) or out of order. Use the SQL editor only if you do not want to install the CLI.
+**Preferred path: the Supabase GitHub integration. Fallback: `supabase db push` or the SQL editor.**
 
-**Option A - Supabase CLI (preferred)**
+#### Decision rule (read first, do not mix paths)
+
+- [ ] **[OWNER]** Pick exactly one path for the first apply:
+  - **Path 1 (recommended): let the integration apply everything.** Do not run any migration by hand. Nothing in the production database may come from the SQL editor first.
+  - **Path 2 (fallback): apply by hand, then tell Supabase they are applied.** Apply all 15 with `supabase db push` or the SQL editor, then mark every version as applied (see "Marking versions applied" below) **before** relying on the integration. Otherwise it will try to re-run them.
+- **Why:** most files use plain `create` (not `if not exists`), so a re-run fails on "already exists". The Supabase docs say a history version with no matching file fails the step, and a failed migrate step stops the deploy.
+- **If the database already has some of these objects** (a half-applied manual run, or an earlier attempt): do not retry blindly. Check what is applied (queries in 1.3), check the failed run in the Supabase dashboard, then either mark the already-applied versions with `migration repair` or reset the empty project. A migration file is wrapped in `begin; ... commit;`, so a failed file leaves nothing partial, but earlier files in the same run may already be committed.
+
+#### Path 1: GitHub integration (recommended)
+
+**[OWNER] state reported for this project:** integration connected to `harshsinha-12/call-karo`, working directory `.`, "Deploy to production" ON, production branch `main`. The 15 migrations are already on `main`.
+
+- [ ] **What it does:** when you push or merge to `main`, it applies new files in `supabase/migrations` to the linked production project and records them in `supabase_migrations.schema_migrations`. **Source:** the docs say "Enable the Deploy to production option ... to automatically deploy changes when you push or merge to production branch", and list "New migrations are applied" among the deployed changes ([GitHub integration](https://supabase.com/docs/guides/deployment/branching/github-integration), [Branching](https://supabase.com/docs/guides/deployment/branching)).
+- [ ] **Does saving the setting apply the existing 15 migrations immediately?** Not stated. The documented trigger is a push or merge to the production branch; I found no statement that enabling or saving the setting runs a deploy. **Unsure, so verify instead of assuming:**
+  1. Supabase Dashboard > Database > Migrations (and the GitHub integration page for the latest run): are versions 20261218000100 to 20261218001500 listed?
+  2. Run in the SQL editor:
+
+```sql
+select version, name from supabase_migrations.schema_migrations order by version;
+-- expect 15 rows, 20261218000100 ... 20261218001500
+```
+
+  3. If the list is empty, the integration has not applied them yet. Merge any commit to `main` (this runbook PR counts) and recheck. Do **not** also paste the files by hand.
+  4. If the run shows a failed step, open it, read the error, and follow the decision rule above. Do not retry blindly.
+- [ ] **config.toml:** the repo has none, and that is not documented as required. The working-directory rule is "Enter `.` when `supabase/` is at the repository root", which matches this repo. Without a config file the docs say the configure step "only turns on Database Webhooks"; migrations are a separate step. Verify by watching the first run succeed. **Optional follow-up (not part of this PR):** run `supabase init` and commit the generated `supabase/config.toml` so the CLI and the integration share one config; the docs' own setup flow uses `supabase init`.
+- [ ] **Preview branches:** if Supabase Branching is enabled (the docs describe it as isolated preview environments per pull request; I could not confirm pricing from the docs), PRs get a preview branch that runs the migrations on a throwaway database. If Branching is not enabled, the integration still deploys pushes to `main` ("You can deploy directly from GitHub on any plan"); PRs simply get no preview environment. What a PR check shows when Branching is off is not documented. The assignment demo only needs the production project, so Branching is not required.
+- [ ] **Future migrations are production changes.** Any later PR that adds a file under `supabase/migrations` is applied to production automatically on merge to `main`. Review it like a production deploy: read the SQL, check it is additive or reversible, use a timestamp newer than `20261218001500`, and never edit an already-merged migration (add a new one). The docs recommend a required check for the Supabase integration to block merges when migration checks fail; consider enabling it in GitHub branch protection.
+- [ ] **The integration does not set env vars.** `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` still have to be copied into Vercel (section 1.4 and 2). The integration deploys schema only.
+
+#### Marking versions applied (Path 2 only)
+
+After applying by hand, record each version so the integration treats it as done. Needs `supabase link` first (see Path 3).
+
+```sh
+for v in 20261218000100 20261218000200 20261218000300 20261218000400 20261218000500 \
+         20261218000600 20261218000700 20261218000800 20261218000900 20261218001000 \
+         20261218001100 20261218001200 20261218001300 20261218001400 20261218001500; do
+  supabase migration repair --status applied "$v"
+done
+supabase migration list   # local and remote columns must match for all 15
+```
+
+The three Supabase pages I read do not mention `migration repair`; this is the CLI's documented history-repair command, so confirm with `supabase migration repair --help` on your CLI version.
+
+#### Path 3: Supabase CLI (fallback)
 
 - [ ] Install the CLI (`brew install supabase/tap/supabase`) and log in: `supabase login`.
 - [ ] From the repo root: `supabase link --project-ref <project-ref>` (ref is in the project URL `https://<project-ref>.supabase.co`; enter the DB password when asked).
 - [ ] Preview: `supabase db push --dry-run`. It must list all 15 files in the order above.
-- [ ] Apply: `supabase db push`.
-- [ ] Note: the repo has no `supabase/config.toml`. If the CLI complains about a missing project config, run `supabase init` once. That creates untracked config files; do not commit them to this PR.
+- [ ] Apply: `supabase db push`. This records versions in `supabase_migrations.schema_migrations`, so the integration will see them as applied.
+- [ ] Note: the repo has no `supabase/config.toml`. If the CLI complains about a missing project config, run `supabase init` once. That creates untracked files; do not commit them to this PR.
 
-**Option B - SQL editor**
+#### Path 4: SQL editor (last resort)
 
-- [ ] Open Supabase > SQL Editor > New query.
-- [ ] For each file 1 to 15 in order: open it locally, paste the whole file, Run, confirm "Success" before pasting the next.
+- [ ] Supabase > SQL Editor > New query. For each file 1 to 15 in order: paste the whole file, Run, confirm "Success" before the next.
 - [ ] If one fails, stop. The file rolled back. Fix the cause, then re-run only that file and continue.
+- [ ] This path writes **no** migration history. You must run the "Marking versions applied" loop afterwards, or the integration will re-run and fail on the next push to `main`.
 
 ### 1.3 Verify (run in the SQL editor)
+
+- [ ] Migration history lists all 15 versions (`20261218000100` to `20261218001500`):
+
+```sql
+select version from supabase_migrations.schema_migrations order by 1;
+```
 
 - [ ] Tables exist (expect 10 rows):
 
@@ -112,6 +162,7 @@ where routine_schema = 'public' and grantee in ('anon', 'authenticated');
 
 - [ ] **[OWNER]** Project Settings > API (or Data API): copy the **Project URL** into `SUPABASE_URL`.
 - [ ] **[OWNER]** Copy the **service-role key** (or the newer `sb_secret_...` secret key) into `SUPABASE_SERVICE_ROLE_KEY`. **[CODE]** `lib/supabase-repository.ts` accepts both: `sb_secret_` keys are sent as `apikey` only, legacy JWT keys also as a Bearer token.
+- [ ] The GitHub integration does not copy these for you. Paste both into Vercel (section 3) yourself.
 - [ ] **Warning:** the service-role key bypasses RLS. It is server-only. Never put it in a `NEXT_PUBLIC_*` variable, the browser, a screenshot, or git. The app never needs the anon key.
 
 ### 1.5 Seed and demo data
@@ -397,5 +448,5 @@ Documentation-only task: none of these were fixed in app code.
 5. **Old function overloads remain.** No migration drops the 3-arg `begin_outbound_call` (migration 9) or the 2-arg `allow_dashboard_login` (migration 13) after migrations 14 and 15 add 5-arg and 3-arg versions. Both are `service_role`-only and harmless if the app uses the new ones, but the verification query shows two rows for each.
 6. **README says a test number matching the applicant is "rejected"**; precisely, the code returns 403 `test_destination_conflict`. Not a contradiction, just the exact code.
 7. **Language is never passed to CallKaro.** `startOutboundCall` accepts an optional `language` but `app/api/candidates/[id]/call/route.ts` never sets it, so Hindi vs English is decided entirely by the agent.
-8. **No `supabase/config.toml`.** `supabase link` and `db push` may need `supabase init` first; the README only documents the SQL editor path.
+8. **No `supabase/config.toml`.** The integration setup (working directory `.`) is not documented as requiring it, but `supabase link` and `db push` may need `supabase init` first. The README documents only the SQL editor path and does not mention the GitHub integration or the do-not-mix-paths rule; this runbook is the reference.
 9. **Unverifiable from the repo:** CallKaro's retry policy (5xx only, from the brief), the `x_secrets.HR_SCREENING_WEBHOOK` vault feature, recording URL expiry, and the CallKaro and Vercel dashboard menu names.

@@ -79,7 +79,7 @@ Code layout: `components/ui` holds the primitives (Button, Chip, Avatar, Card, M
 
 For the full step-by-step checklist (Supabase, env profiles, Vercel, CallKaro webhook, test calls) see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-1. Open your Supabase project's SQL Editor. Apply the ordered migrations listed below, starting with the first one your project has yet to apply. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
+1. Apply the ordered migrations listed below, preferably through the Supabase GitHub integration (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)); the SQL Editor or `supabase db push` also work. Use one path only and do not mix them. Start with the first migration your project has yet to apply. New projects start with no applicants. PostgreSQL 15 or later is required for the security-invoker view.
 2. Add the variables below to the Vercel deployment environment you plan to use. Set `DEMO_MODE=false`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `DASHBOARD_PASSWORD` to enable persistence and dashboard authentication. Keep credentials server-side.
 3. Deploy the app and visit `/dashboard` over HTTPS. Sign in with `DASHBOARD_PASSWORD`. HTTP clients can use Basic authentication with username `hr` and the same password. Webhook requests authenticate with their own header.
 4. Add applicants using `POST /api/candidates`. Provide E.164 numbers and optional applicant-submitted profile URLs.
