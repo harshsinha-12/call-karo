@@ -109,6 +109,8 @@ erDiagram
 
 Transcriber moved to Sarvam with language auto-detect, turn-taking retuned so applicants are not cut off, Hindi switching enabled, 21 post-call variables and a signed-by-secret webhook. Full settings, prompt and lessons: **[docs/CALLKARO_AGENT.md](docs/CALLKARO_AGENT.md)**.
 
+Agent: [HireRight SDE Screener, v1](https://callkaro.ai/agent/6b2612d9435a3fa5ed1269c8?mode=create&version=6b2612d9435a3fa5ed1269c9) (opens in the CallKaro editor; needs a signed-in account with access).
+
 ## Known limits
 
 - The bilingual language rule in the prompt is not yet verified on a call.
