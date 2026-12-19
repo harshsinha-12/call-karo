@@ -7,12 +7,13 @@ const lastAttempt = new Map<string, number>();
 
 function reserveLocally(key: string) {
   const timestamp = Date.now();
-  if (timestamp - (lastAttempt.get(key) ?? -Infinity) < 60000) return "cooldown";
+  const retryAfterSeconds = Math.ceil(((lastAttempt.get(key) ?? -Infinity) + 60000 - timestamp) / 1000);
+  if (retryAfterSeconds > 0) return { status: "cooldown" as const, retry_after_seconds: retryAfterSeconds };
   for (const [callKey, attemptedAt] of lastAttempt) {
     if (timestamp - attemptedAt >= 60000) lastAttempt.delete(callKey);
   }
   lastAttempt.set(key, timestamp);
-  return "reserved";
+  return { status: "reserved" as const };
 }
 
 export async function reserveJudgeAttempt(call: Pick<Call, "id" | "callkaro_call_sid">) {
@@ -25,5 +26,7 @@ export async function reserveJudgeAttempt(call: Pick<Call, "id" | "callkaro_call
   const result = url && serviceKey
     ? await new SupabaseRepository(url, serviceKey).reserveJudgeAttempt(key)
     : reserveLocally(key);
-  if (result === "cooldown") throw new HttpError(429, "judge_cooldown", "Wait one minute between attempts on the same call.");
+  if (result.status === "cooldown") {
+    throw new HttpError(429, "judge_cooldown", "Wait before judging this call again.", result.retry_after_seconds);
+  }
 }

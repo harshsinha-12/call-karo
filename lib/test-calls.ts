@@ -3,6 +3,10 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { e164Schema } from "./contract";
 import { HttpError } from "./http";
 
+export function maskTestPhone(phone: string) {
+  return `•••• ${phone.slice(-4)}`;
+}
+
 export function testCallCountryCodes() {
   const configured = process.env.TEST_CALL_COUNTRY_CODES ?? "+91";
   return [...new Set(configured.split(",").map((code) => code.trim()))].filter((code) => /^\+[1-9]\d{0,2}$/.test(code));

@@ -16,7 +16,6 @@ export const outboundReservationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("candidate_phone_changed") }),
   z.object({ kind: z.literal("test_destination_conflict") }),
   z.object({ kind: z.literal("test_destination_changed") }),
-  z.object({ kind: z.literal("test_destination_limit") }),
   z.object({ kind: z.literal("test_daily_limit") }),
 ]);
 export type OutboundReservation = z.infer<typeof outboundReservationSchema>;

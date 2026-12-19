@@ -37,7 +37,9 @@ export class SupabaseRepository implements Repository {
       ...options, headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(6000),
     });
     if (!response.ok) throw new Error(`Supabase request failed with HTTP ${response.status}`);
-    return response.status === 204 ? null : response.json();
+    // Minimal writes can succeed with an empty body even when the status is 201.
+    const body = await response.text();
+    return body === "" ? null : JSON.parse(body);
   }
 
   private async rows<T>(path: string, schema: z.ZodType<T>, filters: Record<string, string>): Promise<T[]> {
@@ -139,9 +141,10 @@ export class SupabaseRepository implements Repository {
   }
 
   async reserveJudgeAttempt(key: string) {
-    return databaseResult(z.enum(["reserved", "cooldown"]), await this.rpc("reserve_judge_attempt", {
-      target_key: key,
-    }));
+    return databaseResult(z.discriminatedUnion("status", [
+      z.object({ status: z.literal("reserved") }),
+      z.object({ status: z.literal("cooldown"), retry_after_seconds: z.number().int().positive() }),
+    ]), await this.rpc("reserve_judge_attempt", { target_key: key }));
   }
 
   async saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate) {

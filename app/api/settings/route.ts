@@ -4,7 +4,7 @@ import { handle, HttpError, json, readJson } from "@/lib/http";
 import { repository, type Repository } from "@/lib/repository";
 import { effectiveFlags, enrichmentAvailable } from "@/lib/settings";
 
-import { testCallCountryCodes, testDestination } from "@/lib/test-calls";
+import { maskTestPhone, testCallCountryCodes, testDestination } from "@/lib/test-calls";
 
 async function settings(repo: Repository) {
   let phone: string | null;
@@ -17,7 +17,7 @@ async function settings(repo: Repository) {
   return json<SettingsResponse>({
     flags: await effectiveFlags(repo),
     enrichmentAvailable: enrichmentAvailable(),
-    testPhoneMasked: phone ? `•••• ${phone.slice(-4)}` : null,
+    testPhoneMasked: phone ? maskTestPhone(phone) : null,
     testCallCountryCodes: testCallCountryCodes(),
     resumeMaxBytes: effectiveResumeMaxBytes(),
   });

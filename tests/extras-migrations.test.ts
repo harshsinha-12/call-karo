@@ -34,8 +34,11 @@ it("applies the extras migrations over the deployed schema and preserves existin
       (await db.query<{ value: T }>(sql, params)).rows[0].value;
     expect(await scalar("select count(*)::int as value from calls where candidate_id = $1", [applicantId])).toBe(1);
     expect(await scalar("select reserve_judge_attempt('legacy', 0) as value")).toBe("reserved");
-    expect(await scalar("select reserve_judge_attempt('legacy') as value")).toBe("cooldown");
-    expect(await scalar("select reserve_judge_attempt('second') as value")).toBe("reserved");
+    await db.exec("update judge_cooldowns set attempted_at = clock_timestamp() - interval '30 seconds' where call_key = 'legacy'");
+    expect(await scalar("select reserve_judge_attempt('legacy') as value")).toEqual({
+      status: "cooldown", retry_after_seconds: 30,
+    });
+    expect(await scalar("select reserve_judge_attempt('second') as value")).toEqual({ status: "reserved" });
     expect(await scalar("select attempts as value from judge_daily_usage")).toBe(1000);
     await db.exec("insert into app_settings(key, value) values ('enrichment', 'true')");
     expect(await scalar("select value from app_settings where key = 'enrichment'")).toBe(true);
@@ -60,13 +63,13 @@ it("applies the extras migrations over the deployed schema and preserves existin
     await db.query("delete from candidates where id = $1", [conflictId]);
 
     const results = await Promise.all(profileIds.map((id) => reserve(id, tester, tester)));
-    expect(results.map((result) => result.kind)).toEqual(["created", "created", "created", "test_destination_limit"]);
+    expect(results.map((result) => result.kind)).toEqual(["created", "created", "created", "created"]);
     expect(await reserve(profileIds[0], tester, tester)).toMatchObject({ kind: "reused", callId: results[0].callId });
     expect(await scalar("select test_consent and test_consent_at is not null as value from calls where id = $1",
       [results[0].callId])).toBe(true);
-    expect((await reserve(otherId, secondNumber, secondNumber, 4)).kind).toBe("test_daily_limit");
-    await db.query("update calls set created_at = now() - interval '25 hours' where id = $1", [results[0].callId]);
-    expect((await reserve(profileIds[3], tester, tester)).kind).toBe("created");
+    expect((await reserve(otherId, secondNumber, secondNumber, 6)).kind).toBe("test_daily_limit");
+    await db.query("update calls set created_at = date_trunc('day', now(), 'UTC') - interval '1 second' where id = $1", [results[0].callId]);
+    expect((await reserve(otherId, secondNumber, secondNumber, 6)).kind).toBe("created");
 
     expect(await scalar<Reservation>("select begin_outbound_call($1, 'live', 'legacy', $2, null) as value",
       [applicantId, applicant])).toMatchObject({ kind: "created" });

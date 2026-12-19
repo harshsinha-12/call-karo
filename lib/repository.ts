@@ -195,9 +195,6 @@ export class MemoryRepository implements Repository {
       const now = Date.now();
       const today = new Date(now).toISOString().slice(0, 10);
       const testCalls = this.calls.filter((call) => call.mode === "test");
-      const recentForDestination = testCalls.filter((call) => this.testDestinations.get(call.id) === target.testNumber
-        && Date.parse(call.created_at) > now - 86400000);
-      if (recentForDestination.length >= 3) return { kind: "test_destination_limit" };
       const todayCount = testCalls.filter((call) => call.created_at.startsWith(today)).length;
       if (todayCount >= (target.testDailyCap ?? 30)) return { kind: "test_daily_limit" };
     }
