@@ -14,6 +14,7 @@ import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { shouldPoll } from "@/lib/ui/candidates";
+import { cooldownEnd, cooldownMessage, remainingSeconds } from "@/lib/ui/cooldown";
 import { LANGUAGE, OWNERSHIP, VERDICT, clock, duration, sub, when } from "@/lib/ui/format";
 import { AudioPlayer } from "./audio-player";
 import { CallDialog } from "@/components/call/call-dialog";
@@ -25,6 +26,18 @@ export function ReportView({ id }: { id: string }) {
   const [detail, setDetail] = useState<CandidateDetail | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [judging, setJudging] = useState(false);
+  // Epoch ms when the per-call judge cooldown ends, from a 429 judge_cooldown. Null when not cooling down.
+  const [cooldown, setCooldown] = useState<{ callId: string; until: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!cooldown) return;
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (remainingSeconds(cooldown.until, n) === 0) setCooldown(null);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
   const [enriching, setEnriching] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
 
@@ -93,6 +106,7 @@ export function ReportView({ id }: { id: string }) {
   const flags = settings?.flags;
   const pc = call?.post_call ?? null;
   const judge = flags?.judge ? call?.judge ?? null : null;
+  const coolLeft = cooldown && call && cooldown.callId === call.id ? remainingSeconds(cooldown.until, now) : 0;
   const verdict = pc?.recommendation ? VERDICT[pc.recommendation] : null;
   const showPriority = !!flags && (flags.enrichment || flags.demo);
   const priority = showPriority ? detail.priority : null;
@@ -104,7 +118,13 @@ export function ReportView({ id }: { id: string }) {
     if (!call) return;
     setJudging(true);
     try { await api.judge(call.id); await load(); await refresh(); toast("success", "Judge finished."); }
-    catch (e) { toast("error", e instanceof ApiError ? e.message : "Judge failed."); }
+    catch (e) {
+      if (e instanceof ApiError && e.code === "judge_cooldown") {
+        const n = Date.now();
+        setNow(n);
+        setCooldown({ callId: call.id, until: cooldownEnd(n, e.retryAfterSeconds) });
+      } else toast("error", e instanceof ApiError ? e.message : "Judge failed.");
+    }
     finally { setJudging(false); }
   }
   async function enrich() {
@@ -142,11 +162,15 @@ export function ReportView({ id }: { id: string }) {
         </div>
         <div className="flex gap-3">
           {flags?.judge && call && (
-            <Button onClick={rerun} loading={judging} disabled={call.status !== "ended"}>Re-run judge</Button>
+            <Button onClick={rerun} loading={judging} disabled={call.status !== "ended" || coolLeft > 0} aria-describedby={coolLeft > 0 ? "judge-cooldown" : undefined}>
+              {coolLeft > 0 ? `Re-run in ${coolLeft}s` : "Re-run judge"}
+            </Button>
           )}
           <Button variant="primary" onClick={() => setCallOpen(true)}>{call || testCalls.length || otherCalls.length ? "Call again" : "Call"}</Button>
         </div>
       </div>
+
+      {coolLeft > 0 && <p id="judge-cooldown" role="status" className="t-small mt-3 text-right text-ink-3">{cooldownMessage(coolLeft)}</p>}
 
       {!call ? (
         <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">

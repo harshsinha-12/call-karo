@@ -6,7 +6,7 @@ import {
 } from "@/lib/contract";
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfterSeconds?: number) { super(message); }
 }
 
 async function request<S extends z.ZodType>(url: string, schema: S, init?: RequestInit): Promise<z.output<S>> {
@@ -28,7 +28,8 @@ async function request<S extends z.ZodType>(url: string, schema: S, init?: Reque
       window.location.assign(new URL(`/login?next=${encodeURIComponent(next)}`, window.location.origin));
     }
     throw new ApiError(res.status, parsed.success ? parsed.data.error.code : "unknown",
-      parsed.success ? parsed.data.error.message : `Request failed (${res.status}).`);
+      parsed.success ? parsed.data.error.message : `Request failed (${res.status}).`,
+      parsed.success ? parsed.data.error.retry_after_seconds : undefined);
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw new ApiError(res.status, "bad_response", "Unexpected response from the server.");
