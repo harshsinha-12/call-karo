@@ -105,6 +105,8 @@ erDiagram
 | Recording download | Server fetches only over HTTPS from CallKaro's recording host |
 | Open mode | `DASHBOARD_AUTH_DISABLED=true` removes the passcode for everyone. With `ALLOW_LIVE_CALLS=true`, anyone with the app link can place live calls. Test calls to saved applicant numbers and applicant phone edits are blocked |
 
+**Calls are conditional for now.** As of 2026-12-19, compliance is not yet verified on the CallKaro account behind this project, so calls are expected to connect only to the owner's OTP-verified number. Anyone else would need to verify their number with an OTP on CallKaro first. CallKaro applies this restriction, not the app: the app has no OTP step, so turning on live calls does not by itself make other numbers reachable.
+
 ## CallKaro platform changes
 
 Transcriber moved to Sarvam with language auto-detect, turn-taking retuned so applicants are not cut off, Hindi switching enabled, 21 post-call variables and a signed-by-secret webhook. Full settings, prompt and lessons: **[docs/CALLKARO_AGENT.md](docs/CALLKARO_AGENT.md)**.
