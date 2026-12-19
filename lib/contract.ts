@@ -1,0 +1,213 @@
+import { z } from "zod";
+
+export const e164Schema = z.string().trim().regex(/^\+[1-9]\d{1,14}$/, "Use an E.164 phone number");
+export const outcomeSchema = z.enum([
+  "completed", "partial", "callback_requested", "wrong_number",
+  "not_interested", "no_response", "dropped",
+]);
+export const recommendationSchema = z.enum(["shortlist", "maybe", "reject", "no_decision"]);
+export const scoreSchema = z.number().int().min(0).max(5);
+const text = z.string().trim().min(1).max(300);
+const profileUrl = z.url({ protocol: /^https?$/ }).max(500);
+const graduationYear = z.number().int().min(1900).max(2200);
+
+export const candidateInputSchema = z.object({
+  name: text.nullish(),
+  college: text.nullish(),
+  graduation_year: graduationYear.nullish(),
+  city: text.nullish(),
+  phone: e164Schema,
+  github_url: profileUrl.nullish(),
+  linkedin_url: profileUrl.nullish(),
+});
+export type CreateCandidateRequest = z.infer<typeof candidateInputSchema>;
+
+export const postCallSchema = z.object({
+  call_outcome: outcomeSchema.nullable(),
+  interview_completed: z.boolean().nullable(),
+  language_used: z.enum(["english", "hindi", "hinglish"]).nullable(),
+  callback_time: z.string().nullable(),
+  name_confirmed: z.boolean().nullable(),
+  college: z.string().nullable(),
+  graduation_year: graduationYear.nullable(),
+  city: z.string().nullable(),
+  notice_period: z.string().nullable(),
+  notice_period_days: z.number().int().nonnegative().nullable(),
+  details_corrected: z.string().nullable(),
+  technical_score: scoreSchema.nullable(),
+  communication_score: scoreSchema.nullable(),
+  project_ownership: z.enum(["strong", "some", "weak", "not_asked"]).nullable(),
+  strengths: z.array(z.string()).nullable(),
+  gaps: z.array(z.string()).nullable(),
+  evidence: z.array(z.string()).nullable(),
+  red_flags: z.array(z.string()).nullable(),
+  recommendation: recommendationSchema.nullable(),
+  recommendation_reason: z.string().nullable(),
+  hr_summary: z.string().nullable(),
+});
+export type PostCall = z.infer<typeof postCallSchema>;
+
+export const questionEvidenceSchema = z.object({
+  question: z.string(),
+  quote: z.string().max(240).nullable(),
+  assessment: z.string(),
+  agent_score: scoreSchema.nullable().optional(),
+  judge_score: scoreSchema.nullable().optional(),
+});
+export type QuestionEvidence = z.infer<typeof questionEvidenceSchema>;
+
+export const judgeOutputSchema = z.object({
+  technical_score: scoreSchema,
+  communication_score: scoreSchema,
+  recommendation: recommendationSchema,
+  evidence: z.array(questionEvidenceSchema).max(10),
+  confidence: z.number().min(0).max(1),
+});
+export const judgeSchema = judgeOutputSchema.extend({
+  agreement: z.enum(["agrees", "needs_review", "no_comparison"]),
+  model: z.string(),
+  judged_at: z.iso.datetime({ offset: true }),
+});
+export type Judge = z.infer<typeof judgeSchema>;
+
+export const prioritySchema = z.object({
+  score: z.number().int().min(0).max(100),
+  reasons: z.array(z.string()),
+});
+const suggestionSchema = z.object({
+  value: z.string(),
+  source: z.enum(["github", "linkedin"]),
+  verified: z.literal(false),
+});
+export const enrichmentSchema = z.object({
+  candidate_id: z.uuid(),
+  enriched_at: z.iso.datetime({ offset: true }),
+  github: z.object({
+    username: z.string(),
+    public_repos: z.number().int().nonnegative().nullable(),
+    followers: z.number().int().nonnegative().nullable(),
+    updated_at: z.string().nullable(),
+    has_bio: z.boolean(),
+  }).nullable(),
+  linkedin: z.object({
+    profile_url: z.string(),
+    headline: z.string().nullable().optional(),
+    current_role: z.string().nullable().optional(),
+    years_experience: z.number().nonnegative().optional(),
+    education_present: z.boolean().optional(),
+  }).nullable(),
+  suggested: z.object({ college: suggestionSchema.nullable(), city: suggestionSchema.nullable() }),
+  priority_score: prioritySchema.shape.score,
+  priority_reasons: prioritySchema.shape.reasons,
+});
+export type Enrichment = z.infer<typeof enrichmentSchema>;
+
+export const callStatusSchema = z.enum(["pending", "queued", "ended", "failed"]);
+export const callRequestSchema = z.object({ mode: z.enum(["test", "live"]), confirm: z.boolean().optional() });
+export type CallRequest = z.infer<typeof callRequestSchema>;
+export const outboundIdempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, "Invalid Idempotency-Key");
+export const callResponseSchema = z.object({ callId: z.uuid(), status: callStatusSchema });
+export type CallResponse = z.infer<typeof callResponseSchema>;
+export const callSchema = z.object({
+  id: z.uuid(),
+  candidate_id: z.uuid().nullable(),
+  callkaro_call_sid: z.string().nullable(),
+  mode: callRequestSchema.shape.mode.nullable(),
+  status: callStatusSchema,
+  created_at: z.iso.datetime({ offset: true }),
+  ended_at: z.iso.datetime({ offset: true }).nullable(),
+  transcript: z.string().nullable(),
+  recordingUrl: z.string().nullable(),
+  call_duration: z.number().nonnegative().nullable(),
+  hangup_reason: z.string().nullable(),
+  post_call: postCallSchema.nullable(),
+  raw_post_call: z.json(),
+  judge: judgeSchema.nullable(),
+  judge_error: z.string().nullable(),
+});
+export type Call = z.infer<typeof callSchema>;
+
+export const latestCallSchema = z.object({
+  id: z.uuid(),
+  // Optional in the parser for clients consuming responses from an older deployment.
+  mode: callRequestSchema.shape.mode.optional(),
+  status: callStatusSchema,
+  created_at: z.iso.datetime({ offset: true }),
+  outcome: outcomeSchema.nullable(),
+  technical_score: scoreSchema.nullable(),
+  judge_score: scoreSchema.nullable(),
+  recommendation: recommendationSchema.nullable(),
+  needs_review: z.boolean(),
+});
+export const callListItemSchema = latestCallSchema.omit({ created_at: true }).extend({
+  candidateId: z.uuid().nullable(),
+  candidateName: z.string().nullable(),
+  mode: callRequestSchema.shape.mode.nullable(),
+  createdAt: z.iso.datetime({ offset: true }),
+  communication_score: scoreSchema.nullable(),
+  judge_communication_score: scoreSchema.nullable(),
+});
+export type CallListItem = z.infer<typeof callListItemSchema>;
+export type CallsResponse = CallListItem[];
+export const callListQuerySchema = z.object({ mode: callRequestSchema.shape.mode.optional() });
+export type CallListQuery = z.infer<typeof callListQuerySchema>;
+
+export const candidatePatchSchema = candidateInputSchema.partial().strict().refine(
+  (input) => Object.keys(input).length > 0, "Provide at least one candidate field",
+);
+export type UpdateCandidateRequest = z.infer<typeof candidatePatchSchema>;
+
+export const candidateRecordSchema = candidateInputSchema.extend({
+  id: z.uuid(),
+  name: text.nullable(),
+  college: text.nullable(),
+  graduation_year: graduationYear.nullable(),
+  city: text.nullable(),
+  github_url: profileUrl.nullable(),
+  linkedin_url: profileUrl.nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+export type CandidateRecord = z.infer<typeof candidateRecordSchema>;
+export const candidateSchema = candidateRecordSchema.extend({
+  latestCall: latestCallSchema.nullable(),
+  latestLiveCall: latestCallSchema.nullable().optional(),
+  latestTestCall: latestCallSchema.nullable().optional(),
+  priority: prioritySchema.nullable(),
+});
+export type Candidate = z.infer<typeof candidateSchema>;
+export const candidateDetailSchema = candidateSchema.extend({
+  calls: z.array(callSchema),
+  enrichment: enrichmentSchema.nullable(),
+});
+export type CandidateDetail = z.infer<typeof candidateDetailSchema>;
+export const candidateQuerySchema = z.object({
+  sort: z.enum(["priority", "score", "recent"]).default("recent"),
+  status: z.union([outcomeSchema, callStatusSchema, z.literal("uncalled")]).optional(),
+  includeTest: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+});
+export type CandidateQuery = z.infer<typeof candidateQuerySchema>;
+
+export const dashboardLoginSchema = z.object({ passcode: z.string().min(1).max(1024) }).strict();
+export type DashboardLoginRequest = z.infer<typeof dashboardLoginSchema>;
+export const dashboardAuthResponseSchema = z.object({ authenticated: z.boolean() });
+export type DashboardAuthResponse = z.infer<typeof dashboardAuthResponseSchema>;
+
+export const featureFlagsSchema = z.object({
+  judge: z.boolean(),
+  enrichment: z.boolean(),
+  liveCalls: z.boolean(),
+  demo: z.boolean(),
+});
+export type FeatureFlags = z.infer<typeof featureFlagsSchema>;
+export const settingsSchema = z.object({ flags: featureFlagsSchema, testPhoneMasked: z.string().nullable() });
+export type SettingsResponse = z.infer<typeof settingsSchema>;
+export type CandidatesResponse = Candidate[];
+export type CreateCandidateResponse = Candidate;
+export type CandidateDetailResponse = CandidateDetail;
+export type UpdateCandidateResponse = CandidateDetail;
+export type CallDetailResponse = Call;
+export type JudgeResponse = Judge;
+export type EnrichmentResponse = Enrichment;
+export type WebhookResponse = { received: true };
+export const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+export type ApiErrorResponse = z.infer<typeof errorSchema>;
