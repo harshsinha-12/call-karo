@@ -223,7 +223,7 @@ export function ReportView({ id }: { id: string }) {
                 {call.call_duration != null && <span className="t-mono text-ink-3">{clock(call.call_duration)}</span>}
               </div>
               <div className="mt-4">
-                <AudioPlayer src={call.recordingUrl} seed={call.id} fallbackDuration={call.call_duration} />
+                <AudioPlayer src={call.recordingUrl} callId={call.id} fallbackDuration={call.call_duration} />
               </div>
             </Card>
 
@@ -463,7 +463,7 @@ function OtherCalls({ calls, focused }: { calls: Call[]; focused: string | null 
             <span className="t-body-m">{when(c.created_at)} IST</span>
             <span className="t-small text-ink-3">{c.call_duration != null ? duration(c.call_duration) : "No duration"}</span>
             <span className="t-small flex-1 text-ink-2">{c.post_call?.hr_summary ?? "No summary."}</span>
-            {c.recordingUrl && <AudioPlayer src={c.recordingUrl} seed={c.id} fallbackDuration={c.call_duration} />}
+            <div className="basis-full"><AudioPlayer src={c.recordingUrl} callId={c.id} fallbackDuration={c.call_duration} /></div>
           </li>
         ))}
       </ul>
@@ -500,7 +500,7 @@ function TestCallCard({ call, focused }: { call: Call; focused: boolean }) {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
         <div className="space-y-4">
           <p className="t-body text-ink-2">{pc?.hr_summary ?? (call.status === "ended" ? "No summary was returned." : "Waiting for the call to finish.")}</p>
-          <AudioPlayer src={call.recordingUrl} seed={call.id} fallbackDuration={call.call_duration} />
+          <AudioPlayer src={call.recordingUrl} callId={call.id} fallbackDuration={call.call_duration} />
           {evidence.length > 0 && (
             <ul className="border-t border-line">
               {evidence.map((e, i) => (
