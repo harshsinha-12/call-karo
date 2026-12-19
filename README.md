@@ -40,6 +40,10 @@ npm test
 npm run build
 ```
 
+### Verify the PostgREST integration locally
+
+Install the [official PostgREST binary](https://docs.postgrest.org/en/stable/explanations/install.html) and run `npm run verify:postgrest`. If it is outside your PATH, set `POSTGREST_BIN=/path/to/postgrest`. This opt-in check starts PostgREST and migrated, in-memory PGlite on loopback. It exercises Settings, resumes, test-call reservations, and judge cooldowns with fixture provider responses and local credentials.
+
 ## Frontend
 
 Light, minimal dashboard built with Next.js, Tailwind CSS v4 and Geist. It talks only to the API routes above and runs fully on demo data.
