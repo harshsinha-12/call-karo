@@ -108,7 +108,7 @@ For the full step-by-step checklist (Supabase, env profiles, Vercel, CallKaro we
 | `OPENAI_JUDGE_MODEL` | Empty | OpenAI model ID with strict structured output support. |
 | `OPENAI_RESUME_MODEL` | `OPENAI_JUDGE_MODEL` | Optional model override for resume summaries. The model must support strict structured outputs. |
 | `RESUME_MAX_BYTES` | `4194304` (4 MiB) | Positive byte limit for each PDF. Values above `5242880` are capped at 5 MiB. |
-| `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Optional public site URL used for Open Graph and Twitter preview metadata. |
+| `NEXT_PUBLIC_SITE_URL` | `https://call-karo-nu.vercel.app` | Optional public site URL used for Open Graph and Twitter preview metadata. |
 | `ENRICHMENT_ENABLED` | `false` | Default enrichment setting for persistent mode when a Monid key is available. The dashboard can override it. |
 | `MONID_API_KEY` | Empty | Server-only Monid REST API key. |
 | `MONID_DAILY_CAP` | `50` | Monid `/v1/run` attempts per UTC day across the database. `0` allows existing cached results only. |
