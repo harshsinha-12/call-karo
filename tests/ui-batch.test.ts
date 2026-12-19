@@ -119,7 +119,7 @@ describe("confirmation binding, reuse and polling", () => {
 
   it("does not report a reused finished call as placed", async () => {
     const place = vi.fn().mockResolvedValue({ status: "ended" });
-    const out = await runBatch([{ id: "a" }], place, "test", () => false);
+    const out = await runBatch([{ id: "a" }], place, "test", () => false, undefined, undefined, { consent: true });
     expect(out.a).toMatchObject({ state: "failed", code: "reused" });
   });
 
