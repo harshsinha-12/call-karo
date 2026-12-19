@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { candidateInputSchema, type Candidate } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { buildPatch } from "@/lib/ui/batch";
@@ -12,10 +12,12 @@ import { useToast } from "@/components/ui/toast";
 
 export function AddApplicantDialog({ open, onClose, candidate }: { open: boolean; onClose: () => void; candidate?: Candidate | null }) {
   const editing = !!candidate;
+  // No dismissal while saving or parsing a resume, so a late completion can never close a newer draft.
+  const [busy, setBusy] = useState(false);
   return (
-    <Dialog open={open} onClose={onClose} title={editing ? "Edit applicant" : "Add applicant"}
+    <Dialog open={open} onClose={onClose} dismissible={!busy} title={editing ? "Edit applicant" : "Add applicant"}
       description={editing ? "Fix details before the next call. The agent uses what is on file." : "Only the phone number is required. The agent asks for anything missing."}>
-      <Form onClose={onClose} candidate={candidate ?? null} />
+      <Form onClose={onClose} candidate={candidate ?? null} onBusy={setBusy} />
     </Dialog>
   );
 }
@@ -35,7 +37,7 @@ function initial(c: Candidate | null): Record<string, string> {
   return Object.fromEntries(FIELDS.map(({ key }) => [key, c[key] == null ? "" : String(c[key])]));
 }
 
-function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidate | null }) {
+function Form({ onClose, candidate, onBusy }: { onClose: () => void; candidate: Candidate | null; onBusy: (v: boolean) => void }) {
   const { refresh } = useData();
   const toast = useToast();
   const [values, setValues] = useState<Record<string, string>>(() => initial(candidate));
@@ -44,6 +46,7 @@ function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidat
   const [formError, setFormError] = useState<string | null>(null);
   const [resume, setResume] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
+  useEffect(() => { onBusy(busy); return () => onBusy(false); }, [busy, onBusy]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -125,7 +128,7 @@ function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidat
       )}
       {formError && <p role="alert" className="t-small mt-3 text-bad">{formError}</p>}
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        {!busy && <Button variant="ghost" onClick={onClose}>Cancel</Button>}
         <Button type="submit" variant="primary" loading={busy}>{candidate ? "Save changes" : "Add applicant"}</Button>
       </div>
     </form>
