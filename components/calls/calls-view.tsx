@@ -32,7 +32,8 @@ export function CallsView() {
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
-  const cols = "minmax(160px,1.4fr) 110px 90px 120px 64px 64px 110px 60px 72px";
+  // Phones show name, status and Open. The other columns are hidden below md.
+  const cols = "grid-cols-[minmax(0,1fr)_72px_64px] md:min-w-[1020px] md:grid-cols-[minmax(160px,1.4fr)_110px_90px_120px_64px_64px_110px_60px_72px] max-md:[&>*:not(:nth-child(1),:nth-child(3),:nth-child(9))]:hidden";
 
   return (
     <div>
@@ -53,7 +54,7 @@ export function CallsView() {
         </div>
       )}
       <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
-        <div style={{ gridTemplateColumns: cols }} className="t-label grid min-w-[1020px] items-center gap-4 border-b border-line bg-sunken px-5 py-2.5 text-ink-3">
+        <div className={`t-label grid items-center gap-4 border-b border-line bg-sunken px-5 py-2.5 text-ink-3 ${cols}`}>
           <div>Candidate</div><div>Started</div><div>Status</div><div>Result</div><div>Agent</div><div>Judge</div><div>Verdict</div><div>Mode</div><div />
         </div>
         {(!rows && !failed) && Array.from({ length: 5 }, (_, i) => (
@@ -72,9 +73,13 @@ export function CallsView() {
           const verdict = c.recommendation ? VERDICT[c.recommendation] : null;
           const href = c.candidateId ? `/dashboard/candidates/${c.candidateId}?call=${c.id}` : null;
           return (
-            <div key={c.id} style={{ gridTemplateColumns: cols }} className={`grid min-w-[1020px] items-center gap-4 border-b border-line px-5 py-3 last:border-0 ${mode === "test" ? "bg-accent-soft/25 hover:bg-accent-soft/40" : "hover:bg-[#fcfcfb]"}`}>
+            <div key={c.id} className={`grid ${cols} items-center gap-4 border-b border-line px-5 py-3 last:border-0 ${mode === "test" ? "bg-accent-soft/25 hover:bg-accent-soft/40" : "hover:bg-[#fcfcfb]"}`}>
               <div className="flex min-w-0 items-center gap-3"><Avatar name={c.candidateName} size={32} />
-                {href ? <Link href={href} className="t-body-m truncate hover:underline">{c.candidateName ?? "Unknown"}</Link> : <span className="t-body-m truncate text-ink-2">{c.candidateName ?? "Unmatched call"}</span>}</div>
+                <div className="min-w-0">
+                  {href ? <Link href={href} className="t-body-m block truncate hover:underline">{c.candidateName ?? "Unknown"}</Link> : <span className="t-body-m block truncate text-ink-2">{c.candidateName ?? "Unmatched call"}</span>}
+                  <span className="t-small block text-ink-3 md:hidden">{when(c.createdAt)}</span>
+                </div>
+              </div>
               <div className="t-small text-ink-2">{when(c.createdAt)}</div>
               <div><Chip tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Chip></div>
               <div>{out ? <Chip tone={out.tone}>{out.label}</Chip> : <span className="text-ink-3">-</span>}</div>
