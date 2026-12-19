@@ -28,7 +28,6 @@ describe("transcript judge", () => {
     vi.stubEnv("SUPABASE_URL", undefined);
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
     vi.stubEnv("VERCEL", undefined);
-    vi.stubEnv("JUDGE_DAILY_CAP", "30");
     testTime += 86400000;
     vi.setSystemTime(testTime);
   });
@@ -82,8 +81,8 @@ describe("transcript judge", () => {
     expect(await repo.getCall(id)).toMatchObject({ judge: result, judge_error: "OpenAI could not return a valid judgment." });
   });
 
-  it("shares the daily cap between automatic and manual judging", async () => {
-    vi.stubEnv("JUDGE_DAILY_CAP", "1");
+  it.each(["1", "stale-invalid-value"])("ignores stale daily cap %s for automatic and manual judging", async (cap) => {
+    vi.stubEnv("JUDGE_DAILY_CAP", cap);
     const repo = new MemoryRepository();
     vi.mocked(repository).mockReturnValue(repo);
     const first = parseCallEnded(webhookEnvelopeSchema.parse(fixture));
@@ -92,19 +91,18 @@ describe("transcript judge", () => {
     }));
     await repo.ingestEndedCall(first.call, first.match);
     const { id } = await repo.ingestEndedCall(second.call, second.match);
-    openai.mockResolvedValueOnce(Response.json({
+    openai.mockImplementation(async () => Response.json({
       status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }],
     }));
     await judgeWebhookCall(repo, first.call.callkaro_call_sid);
     const response = await POST(new Request(`http://localhost/api/calls/${id}/judge`, { method: "POST", headers: auth }), {
       params: Promise.resolve({ id }),
     });
-    expect(response.status).toBe(429);
-    expect(await response.json()).toMatchObject({ error: { code: "judge_cap_reached" } });
-    expect(openai).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(200);
+    expect(openai).toHaveBeenCalledTimes(2);
   });
 
-  it("blocks hosted demo spending when it cannot enforce a shared cap", async () => {
+  it("blocks hosted demo spending when it cannot enforce a shared cooldown", async () => {
     vi.stubEnv("VERCEL", "1");
     const repo = new MemoryRepository();
     vi.mocked(repository).mockReturnValue(repo);
@@ -114,7 +112,7 @@ describe("transcript judge", () => {
       params: Promise.resolve({ id }),
     });
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ error: { code: "judge_limit_unconfigured" } });
+    expect(await response.json()).toMatchObject({ error: { code: "judge_unconfigured" } });
     expect(openai).not.toHaveBeenCalled();
   });
 

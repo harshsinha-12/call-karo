@@ -15,9 +15,12 @@ export const outboundReservationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rate_limited") }),
   z.object({ kind: z.literal("candidate_phone_changed") }),
   z.object({ kind: z.literal("test_destination_conflict") }),
+  z.object({ kind: z.literal("test_destination_changed") }),
+  z.object({ kind: z.literal("test_destination_limit") }),
+  z.object({ kind: z.literal("test_daily_limit") }),
 ]);
 export type OutboundReservation = z.infer<typeof outboundReservationSchema>;
-export type OutboundDialTarget = { expectedPhone: string; testNumber: string | null };
+export type OutboundDialTarget = { expectedPhone: string; testNumber: string | null; testDailyCap?: number; consent?: true };
 
 export class CallKaroError extends HttpError {
   constructor(readonly rejected: boolean) {
