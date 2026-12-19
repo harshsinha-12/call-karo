@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { shouldPoll } from "@/lib/ui/candidates";
 import { cooldownEnd, cooldownMessage, remainingSeconds } from "@/lib/ui/cooldown";
-import { LANGUAGE, OWNERSHIP, VERDICT, clock, duration, sub, when } from "@/lib/ui/format";
+import { LANGUAGE, OWNERSHIP, VERDICT, clock, duration, sub, when, plural } from "@/lib/ui/format";
 import { AudioPlayer } from "./audio-player";
 import { CallDialog } from "@/components/call/call-dialog";
 import { ResumePanel } from "@/components/resume/resume-panel";
@@ -173,7 +173,7 @@ export function ReportView({ id }: { id: string }) {
       {coolLeft > 0 && <p id="judge-cooldown" role="status" className="t-small mt-3 text-right text-ink-3">{cooldownMessage(coolLeft)}</p>}
 
       {!call ? (
-        <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
           <Card className="flex flex-col items-center justify-center px-6 py-16 text-center">
             <div className="t-heading">{detail.self_test ? "Test profile" : "No live calls yet"}</div>
             <p className="t-body mb-4 mt-1 text-ink-3">{testCalls.length ? (detail.self_test ? "Test calls for this profile are listed below." : "Test calls are listed below and never count as results.") : "Place a call to get a screening report."}</p>
@@ -192,7 +192,7 @@ export function ReportView({ id }: { id: string }) {
             <Link href={`/dashboard/candidates/${id}`} className="t-small-m text-ink hover:underline">Show latest</Link>
           </div>
         )}
-        <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-5">
             <Card className="p-6">
               <CardLabel>Summary for HR</CardLabel>
@@ -286,7 +286,7 @@ export function ReportView({ id }: { id: string }) {
                 <Row k="College" v={pc?.college ?? null} />
                 <Row k="Graduation" v={pc?.graduation_year ?? null} />
                 <Row k="City" v={pc?.city ?? null} />
-                <Row k="Notice period" v={pc?.notice_period ?? (pc?.notice_period_days != null ? `${pc.notice_period_days} days` : null)} />
+                <Row k="Notice period" v={pc?.notice_period ?? (pc?.notice_period_days != null ? plural(pc.notice_period_days, "day") : null)} />
                 <Row k="Project ownership" v={pc?.project_ownership ? OWNERSHIP[pc.project_ownership] : null} />
                 <Row k="Red flags" v={pc ? (pc.red_flags?.length ? pc.red_flags.join(", ") : "None") : null} />
                 {pc?.callback_time && <Row k="Callback" v={pc.callback_time} />}
@@ -318,13 +318,13 @@ function Signals({ e }: { e: NonNullable<CandidateDetail["enrichment"]> }) {
   const gh = e.github;
   const li = e.linkedin;
   const github = gh ? [
-    gh.public_repos != null && `${gh.public_repos} public repos`,
-    gh.followers != null && `${gh.followers} followers`,
+    gh.public_repos != null && plural(gh.public_repos, "public repo"),
+    gh.followers != null && plural(gh.followers, "follower"),
     gh.has_bio && "Bio on profile",
   ].filter(Boolean) as string[] : [];
   const linkedin = li ? [
     li.current_role, li.headline,
-    li.years_experience != null && `${li.years_experience} years of experience`,
+    li.years_experience != null && `${plural(li.years_experience, "year")} of experience`,
     li.education_present && "Education listed",
   ].filter(Boolean) as string[] : [];
   if (!github.length && !linkedin.length) return null;
@@ -477,7 +477,7 @@ function TestCalls({ calls, focused }: { calls: Call[]; focused: string | null }
       <div className="flex items-center gap-3">
         <h2 className="t-heading">Test calls</h2>
         <TestChip />
-        <span className="t-small text-ink-3">{calls.length} {calls.length === 1 ? "call" : "calls"}, kept apart from live results</span>
+        <span className="t-small text-ink-3">{plural(calls.length, "call")}, kept apart from live results</span>
       </div>
       <div className="mt-4 space-y-4">
         {calls.map((c) => <TestCallCard key={c.id} call={c} focused={c.id === focused} />)}
@@ -497,7 +497,7 @@ function TestCallCard({ call, focused }: { call: Call; focused: boolean }) {
         <span>{call.test_consent ? "Test call. Rang the number entered by the tester, not an applicant." : "Test call. Rang a test phone, not the applicant."}</span>
         <span className="ml-auto text-ink-3">{when(call.created_at)} IST{call.call_duration != null && ` · ${duration(call.call_duration)}`}</span>
       </div>
-      <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
         <div className="space-y-4">
           <p className="t-body text-ink-2">{pc?.hr_summary ?? (call.status === "ended" ? "No summary was returned." : "Waiting for the call to finish.")}</p>
           <AudioPlayer src={call.recordingUrl} seed={call.id} fallbackDuration={call.call_duration} />

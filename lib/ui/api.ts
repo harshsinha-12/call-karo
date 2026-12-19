@@ -32,7 +32,7 @@ async function request<S extends z.ZodType>(url: string, schema: S, init?: Reque
       parsed.success ? parsed.data.error.retry_after_seconds : undefined);
   }
   const parsed = schema.safeParse(body);
-  if (!parsed.success) throw new ApiError(res.status, "bad_response", "Unexpected response from the server.");
+  if (!parsed.success) throw new ApiError(res.status, "bad_response", "This page is out of date. Reload it and try again.");
   return parsed.data;
 }
 

@@ -1,5 +1,8 @@
 import type { Candidate } from "@/lib/contract";
 
+/** "1 applicant", "2 applicants". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export function duration(seconds: number | null | undefined) {
   if (seconds == null) return "-";
   const m = Math.floor(seconds / 60);
