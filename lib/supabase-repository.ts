@@ -139,9 +139,10 @@ export class SupabaseRepository implements Repository {
   }
 
   async reserveJudgeAttempt(key: string) {
-    return databaseResult(z.enum(["reserved", "cooldown"]), await this.rpc("reserve_judge_attempt", {
-      target_key: key,
-    }));
+    return databaseResult(z.discriminatedUnion("status", [
+      z.object({ status: z.literal("reserved") }),
+      z.object({ status: z.literal("cooldown"), retry_after_seconds: z.number().int().positive() }),
+    ]), await this.rpc("reserve_judge_attempt", { target_key: key }));
   }
 
   async saveJudge(call: Pick<Call, "id" | "callkaro_call_sid">, update: JudgeUpdate) {

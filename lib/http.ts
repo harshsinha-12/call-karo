@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 export class HttpError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly retryAfterSeconds?: number,
+  ) {
     super(message);
   }
 }
@@ -14,7 +19,14 @@ export async function handle(work: () => Promise<Response>): Promise<Response> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof HttpError) return json({ error: { code: error.code, message: error.message } }, error.status);
+    if (error instanceof HttpError) {
+      const { code, message, retryAfterSeconds } = error;
+      const response = json({ error: {
+        code, message, ...(retryAfterSeconds !== undefined ? { retry_after_seconds: retryAfterSeconds } : {}),
+      } }, error.status);
+      if (retryAfterSeconds !== undefined) response.headers.set("Retry-After", String(retryAfterSeconds));
+      return response;
+    }
     if (error instanceof z.ZodError) return json({
       error: { code: "invalid_request", message: error.issues.map((issue) =>
         [issue.path.join("."), issue.message].filter(Boolean).join(": ")).join("; ") },

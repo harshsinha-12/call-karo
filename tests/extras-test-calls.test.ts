@@ -95,20 +95,14 @@ it("refuses a test destination held by another applicant", async () => {
   expect(provider).not.toHaveBeenCalled();
 });
 
-it("limits each number across test profiles for a rolling day and reuses keyed calls", async () => {
+it("allows more than three calls to the same number within the global limit and reuses keyed calls", async () => {
   const ids = await Promise.all(Array.from({ length: 4 }, () => profile()));
   const params = { mode: "test", phone, consent: true };
   const results = await Promise.all(ids.map((id) => dial(id, params)));
-  expect(results.map((result) => result.status).sort()).toEqual([200, 200, 200, 429]);
-  expect(await results.find((result) => result.status === 429)?.json()).toMatchObject({
-    error: { code: "test_destination_limit" },
-  });
-  const succeeded = results.findIndex((result) => result.ok);
-  const replay = await dial(ids[succeeded], params);
-  expect(await replay.json()).toEqual(await results[succeeded].json());
-  expect(provider).toHaveBeenCalledTimes(3);
-  vi.setSystemTime(new Date("2026-12-20T23:58:01Z"));
-  expect((await dial(ids[3], params, "next-day")).status).toBe(200);
+  expect(results.map((result) => result.status)).toEqual([200, 200, 200, 200]);
+  const replay = await dial(ids[0], params);
+  expect(await replay.json()).toEqual(await results[0].json());
+  expect(provider).toHaveBeenCalledTimes(4);
 });
 
 it("limits all test destinations per UTC day and resets the global limit at midnight", async () => {

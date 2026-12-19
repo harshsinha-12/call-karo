@@ -46,9 +46,6 @@ export function POST(request: Request, context: { params: Promise<{ id: string }
     if (reservation.kind === "test_destination_changed") {
       throw new HttpError(409, "test_destination_changed", "Create a new test profile for this destination.");
     }
-    if (reservation.kind === "test_destination_limit") {
-      throw new HttpError(429, "test_destination_limit", "This number has reached its test call limit for the last 24 hours.");
-    }
     if (reservation.kind === "test_daily_limit") {
       throw new HttpError(429, "test_daily_limit", "The daily test call limit has been reached.");
     }

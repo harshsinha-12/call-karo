@@ -11,8 +11,6 @@ alter table public.calls
     (test_consent is null and test_consent_at is null and test_destination is null)
     or (mode is not distinct from 'test' and test_consent is true and test_consent_at is not null and test_destination is not null)
   );
-create index calls_test_destination_recent on public.calls (test_destination, created_at)
-  where mode = 'test' and test_destination is not null;
 create index calls_test_recent on public.calls (created_at) where mode = 'test';
 
 create view public.screening_profiles with (security_invoker = true) as
@@ -124,10 +122,6 @@ begin
 
   attempted := clock_timestamp();
   day_start := date_trunc('day', attempted at time zone 'UTC') at time zone 'UTC';
-  if (select count(*) from public.calls where mode = 'test' and test_destination = test_number
-      and created_at > attempted - interval '24 hours') >= 3 then
-    return jsonb_build_object('kind', 'test_destination_limit');
-  end if;
   if (select count(*) from public.calls where mode = 'test' and created_at >= day_start) >= daily_cap then
     return jsonb_build_object('kind', 'test_daily_limit');
   end if;

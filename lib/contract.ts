@@ -258,16 +258,20 @@ export type CallDetailResponse = Call;
 export type JudgeResponse = Judge;
 export type EnrichmentResponse = Enrichment;
 export type WebhookResponse = { received: true };
-export const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+export const errorSchema = z.object({ error: z.object({
+  code: z.string(),
+  message: z.string(),
+  retry_after_seconds: z.number().int().positive().optional(),
+}) });
 export type ApiErrorResponse = z.infer<typeof errorSchema>;
 export const extrasErrorStatus = {
+  judge_cooldown: 429,
   enrichment_unavailable: 503,
   test_consent_required: 400,
   invalid_test_phone: 422,
   test_country_not_allowed: 422,
   test_destination_conflict: 403,
   test_destination_changed: 409,
-  test_destination_limit: 429,
   test_daily_limit: 429,
   test_call_unconfigured: 503,
   test_profile_only: 403,

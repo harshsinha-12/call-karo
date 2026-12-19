@@ -72,9 +72,12 @@ describe("transcript judge", () => {
     expect(body.text.format).toMatchObject({ type: "json_schema", strict: true });
     expect((await repo.getCall(id))?.judge).toEqual(result);
 
+    vi.setSystemTime(testTime + 30250);
     const tooSoon = await POST(request, context);
     expect(tooSoon.status).toBe(429);
-    expect(await tooSoon.json()).toMatchObject({ error: { code: "judge_cooldown" } });
+    expect(tooSoon.headers.get("Retry-After")).toBe("30");
+    expect(await tooSoon.json()).toMatchObject({ error: { code: "judge_cooldown", retry_after_seconds: 30 } });
+    expect(openai).toHaveBeenCalledTimes(1);
     vi.setSystemTime(testTime + 60000);
     openai.mockResolvedValueOnce(Response.json({ error: "fixture failure" }, { status: 500 }));
     expect((await POST(request, context)).status).toBe(502);

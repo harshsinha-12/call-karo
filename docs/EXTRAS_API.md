@@ -17,7 +17,7 @@ All endpoints below require dashboard authentication. Responses use the same JSO
 
 The candidate call endpoint still accepts Test mode on existing applicant IDs. Test calls linked to an applicant use only the supplied tester name and no applicant resume or personal metadata. Live calls retain the existing confirmation and configuration guards.
 
-Consent must be literally true (400 `test_consent_required` for omitted or false). Malformed E.164 returns 400 `invalid_request`. Unsupported or premium destinations return 422 `invalid_test_phone` or `test_country_not_allowed`. The fallback must be usable in persistent mode (503 `test_call_unconfigured`). Numbers assigned to any live applicant return 403 `test_destination_conflict`. A test profile destination mismatch returns 409 `test_destination_changed`; create a new profile if the tester changes the phone. Attempts to call a test profile in Live mode, edit it as an applicant, or enrich it return 403 `test_profile_only` once the route's feature guards pass. In addition to the existing per-minute limit, 429 `test_destination_limit` means three attempts in the last 24 hours, and 429 `test_daily_limit` means the UTC-day global limit was reached. Retries that reuse a call do not consume a new slot.
+Consent must be literally true (400 `test_consent_required` for omitted or false). Malformed E.164 returns 400 `invalid_request`. Unsupported or premium destinations return 422 `invalid_test_phone` or `test_country_not_allowed`. The fallback must be usable in persistent mode (503 `test_call_unconfigured`). Numbers assigned to any live applicant return 403 `test_destination_conflict`. A test profile destination mismatch returns 409 `test_destination_changed`; create a new profile if the tester changes the phone. Attempts to call a test profile in Live mode, edit it as an applicant, or enrich it return 403 `test_profile_only` once the route's feature guards pass. In addition to the existing per-minute limit, 429 `test_daily_limit` means the UTC-day global limit was reached. Retries that reuse a call do not consume a new slot.
 
 ## Resumes
 
@@ -31,4 +31,4 @@ Vercel's default request limit is 4.5 MB including multipart overhead. See the [
 
 ## Judge reruns
 
-`POST /api/calls/{id}/judge` retains dashboard authentication and a one-minute per-call cooldown (429 `judge_cooldown`). The daily cap has been removed.
+`POST /api/calls/{id}/judge` retains dashboard authentication and a one-minute per-call cooldown. A cooldown returns HTTP 429 with `{"error":{"code":"judge_cooldown","message":"Wait before judging this call again.","retry_after_seconds":30}}` and the matching `Retry-After` header. The delay is the remaining wait in whole seconds, rounded up.
