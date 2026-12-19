@@ -3,6 +3,8 @@ import { useState } from "react";
 import { candidateInputSchema, type Candidate } from "@/lib/contract";
 import { api, ApiError } from "@/lib/ui/api";
 import { buildPatch } from "@/lib/ui/batch";
+import { resumeErrorMessage } from "@/lib/ui/resume";
+import { PrivacyLine, ResumeDropzone, StagedResume } from "@/components/resume/resume-parts";
 import { useData } from "@/components/data-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -40,6 +42,8 @@ function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidat
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [resume, setResume] = useState<File | null>(null);
+  const [parsing, setParsing] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,6 +68,17 @@ function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidat
         saved = await api.updateCandidate(candidate.id, patch);
       } else {
         saved = await api.createCandidate(parsed.data);
+        if (resume) {
+          // The applicant exists now. If the resume fails, keep the applicant and say so, instead of creating a duplicate on retry.
+          setParsing(true);
+          try { await api.uploadResume(saved.id, resume); }
+          catch (err) {
+            await refresh();
+            toast("error", `${saved.name ?? "Applicant"} added, but the resume failed: ${err instanceof ApiError ? resumeErrorMessage(err.code, err.message) : "upload failed."} Add it from the report page.`);
+            onClose();
+            return;
+          } finally { setParsing(false); }
+        }
       }
       await refresh();
       toast("success", `${saved.name ?? "Applicant"} ${candidate ? "updated" : "added"}.`);
@@ -96,6 +111,18 @@ function Form({ onClose, candidate }: { onClose: () => void; candidate: Candidat
           );
         })}
       </div>
+      {!candidate && (
+        <div className="mt-3.5">
+          {resume ? (
+            <>
+              <div className="t-small-m mb-1 text-ink-2">Resume (PDF, optional)</div>
+              <StagedResume file={resume} onRemove={() => setResume(null)} disabled={busy} />
+              {parsing && <p role="status" className="t-small mt-1.5 text-ink-3">Reading and summarising the resume. This can take a few seconds.</p>}
+            </>
+          ) : <ResumeDropzone compact onFile={setResume} />}
+          <PrivacyLine />
+        </div>
+      )}
       {formError && <p role="alert" className="t-small mt-3 text-bad">{formError}</p>}
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
